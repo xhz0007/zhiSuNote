@@ -68,6 +68,24 @@ export async function getNotebook(req: AuthenticatedRequest, res: Response) {
   }
 }
 
+export async function updateNotebook(req: AuthenticatedRequest, res: Response) {
+  try {
+    const result = await notesService.updateNotebook(req.user!.id, String(req.params.id), req.body);
+    return res.status(200).json(result);
+  } catch (err) {
+    return handleError(err, res);
+  }
+}
+
+export async function deleteNotebook(req: AuthenticatedRequest, res: Response) {
+  try {
+    const result = await notesService.deleteNotebook(req.user!.id, String(req.params.id));
+    return res.status(200).json(result);
+  } catch (err) {
+    return handleError(err, res);
+  }
+}
+
 // ==================== Note Handlers ====================
 
 export async function createNote(req: AuthenticatedRequest, res: Response) {

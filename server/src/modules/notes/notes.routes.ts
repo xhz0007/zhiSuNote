@@ -12,6 +12,8 @@ import {
   searchNotes,
   listNotes,
   listTrash,
+  updateNotebook,
+  deleteNotebook,
   restoreNote,
   permanentDeleteNote,
 } from './notes.controller';
@@ -25,6 +27,8 @@ export const noteRouter = Router();
 notebookRouter.post('/', requireAuth, createNotebook);
 notebookRouter.get('/', requireAuth, listNotebooks);
 notebookRouter.get('/:id', requireAuth, getNotebook);
+notebookRouter.patch('/:id', requireAuth, updateNotebook);
+notebookRouter.delete('/:id', requireAuth, deleteNotebook);
 notebookRouter.get('/:notebookId/notes', requireAuth, listNotesByNotebook);
 
 // Note routes

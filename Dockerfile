@@ -23,6 +23,7 @@ RUN npm install --omit=dev
 
 COPY --from=builder /build/server/dist ./dist
 COPY --from=builder /build/server/src/db/migrations ./dist/db/migrations
+COPY --from=builder /build/server/public ./public
 
 # Setup data storage directory
 RUN mkdir -p /app/data/storage && chown -R node:node /app

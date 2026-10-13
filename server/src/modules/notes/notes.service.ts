@@ -89,6 +89,47 @@ export async function getNotebookById(userId: string, notebookId: string) {
   return rows[0];
 }
 
+export async function updateNotebook(
+  userId: string,
+  notebookId: string,
+  params: { name?: string; description?: string }
+) {
+  const allowed = await canAccessNotebook(userId, notebookId, 'write');
+  if (!allowed) {
+    throw new ForbiddenError('You do not have permission to modify this notebook.');
+  }
+
+  const { rows } = await pool.query(
+    `UPDATE notebooks
+     SET name = COALESCE($1, name),
+         description = COALESCE($2, description),
+         updated_at = CURRENT_TIMESTAMP
+     WHERE id = $3
+     RETURNING id, workspace_id, name, description, parent_id, owner_id, created_at, updated_at`,
+    [params.name ? params.name.trim() : null, params.description ?? null, notebookId]
+  );
+  if (rows.length === 0) {
+    throw new NotFoundError('Notebook not found.');
+  }
+  return rows[0];
+}
+
+export async function deleteNotebook(userId: string, notebookId: string) {
+  const allowed = await canAccessNotebook(userId, notebookId, 'delete');
+  if (!allowed) {
+    throw new ForbiddenError('You do not have permission to delete this notebook.');
+  }
+
+  const { rows } = await pool.query(
+    'DELETE FROM notebooks WHERE id = $1 RETURNING id',
+    [notebookId]
+  );
+  if (rows.length === 0) {
+    throw new NotFoundError('Notebook not found.');
+  }
+  return { success: true, id: rows[0].id };
+}
+
 // ==================== Notes ====================
 
 export async function createNote(
