@@ -1,0 +1,118 @@
+import express, { Request, Response, NextFunction } from 'express';
+import cors from 'cors';
+import path from 'path';
+import fs from 'fs';
+import { checkDbHealth } from './db';
+import { config } from './config';
+
+export const app = express();
+
+// Standard middleware
+app.use(cors());
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+
+// Simple request logger
+app.use((req: Request, _res: Response, next: NextFunction) => {
+  const start = Date.now();
+  const { method, originalUrl } = req;
+  _res.on('finish', () => {
+    const duration = Date.now() - start;
+    console.log(`[HTTP] ${method} ${originalUrl} ${_res.statusCode} ${duration}ms`);
+  });
+  next();
+});
+
+import { authRouter } from './modules/auth/auth.routes';
+import { requireAuth, AuthenticatedRequest } from './middleware/auth';
+
+// Health check endpoint (Public)
+app.get('/api/health', async (_req: Request, res: Response) => {
+  try {
+    const dbHealth = await checkDbHealth();
+    return res.status(200).json({
+      status: 'healthy',
+      uptime: process.uptime(),
+      timestamp: new Date().toISOString(),
+      version: '0.1.0',
+      environment: config.nodeEnv,
+      services: {
+        database: {
+          status: dbHealth.status,
+          latencyMs: dbHealth.latencyMs,
+        }
+      }
+    });
+  } catch (error: any) {
+    console.error('[HealthCheck] Health check failure:', error.message);
+    return res.status(503).json({
+      status: 'unhealthy',
+      uptime: process.uptime(),
+      timestamp: new Date().toISOString(),
+      error: error.message,
+      services: {
+        database: {
+          status: 'down',
+          error: error.message,
+        }
+      }
+    });
+  }
+});
+
+// Protected health check endpoint (Requires JWT)
+app.get('/api/health/protected', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  return res.status(200).json({
+    status: 'healthy',
+    message: 'Authenticated access granted',
+    user: req.user,
+    timestamp: new Date().toISOString(),
+  });
+});
+
+import { notebookRouter, noteRouter } from './modules/notes/notes.routes';
+import { attachmentRouter, noteAttachmentRouter } from './modules/attachments/attachments.routes';
+import { tagRouter, noteTagRouter } from './modules/tags/tags.routes';
+import { enexRouter } from './modules/enex/enex.routes';
+import { aiRouter } from './modules/ai/ai.routes';
+
+// Authentication Routes
+app.use('/api/auth', authRouter);
+
+// Notebook & Note Routes
+app.use('/api/notebooks', notebookRouter);
+app.use('/api/notes/:noteId/attachments', noteAttachmentRouter);
+app.use('/api/notes/:noteId/tags', noteTagRouter);
+app.use('/api/notes', noteRouter);
+
+// Tags, Attachments, Import & AI Routes
+app.use('/api/tags', tagRouter);
+app.use('/api/attachments', attachmentRouter);
+app.use('/api/import', enexRouter);
+app.use('/api/ai', aiRouter);
+
+// Serve frontend static build if present
+const publicDir = path.join(__dirname, '../public');
+if (fs.existsSync(publicDir)) {
+  app.use(express.static(publicDir));
+  app.get('*', (req: Request, res: Response, next: NextFunction) => {
+    if (req.path.startsWith('/api')) {
+      return next();
+    }
+    return res.sendFile(path.join(publicDir, 'index.html'));
+  });
+}
+
+// Global 404 for undefined API routes
+app.use('/api/*', (req: Request, res: Response) => {
+  res.status(404).json({ error: 'Endpoint not found', path: req.originalUrl });
+});
+
+// Global Error Handler
+app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+  console.error('[AppError]', err);
+  const status = err.status || 500;
+  res.status(status).json({
+    error: err.message || 'Internal Server Error',
+  });
+});
