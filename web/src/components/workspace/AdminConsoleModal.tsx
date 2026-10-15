@@ -49,13 +49,32 @@ interface AdminConsoleModalProps {
   onClose: () => void;
 }
 
-type TabType = 'members' | 'ai' | 'workspaces' | 'downloads' | 'system' | 'audit' | 'storage' | 'branding';
+type TabType = 'members' | 'roles' | 'ai' | 'audit' | 'downloads' | 'system' | 'storage' | 'workspaces' | 'branding';
 
 export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({ isOpen, onClose }) => {
   const { user } = useAuth();
   const { success, error: toastError, info } = useToast();
 
-  const [activeTab, setActiveTab] = useState<TabType>('members');
+  const [activeTab, setActiveTab] = useState<TabType>(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('zhisu_admin_active_tab') as TabType;
+      if (
+        saved &&
+        ['members', 'roles', 'ai', 'audit', 'downloads', 'system', 'storage', 'workspaces', 'branding'].includes(saved)
+      ) {
+        return saved;
+      }
+    }
+    return 'members';
+  });
+
+  const handleSelectTab = (tab: TabType) => {
+    setActiveTab(tab);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('zhisu_admin_active_tab', tab);
+    }
+  };
+
   const [loading, setLoading] = useState(false);
   const [isMobile, setIsMobile] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
@@ -97,8 +116,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({ isOpen, on
   const [purgingTrash, setPurgingTrash] = useState(false);
   const [purgeResult, setPurgeResult] = useState<{ purgedCount: number; retentionDays: number } | null>(null);
 
-  // Member Governance SubTab & Roles States
-  const [memberSubTab, setMemberSubTab] = useState<'roles' | 'members'>('roles');
+  // Roles and Permissions States
   const [roles, setRoles] = useState<RoleItem[]>([]);
   const [selectedRoleId, setSelectedRoleId] = useState<string | null>(null);
   const [permissionCatalog, setPermissionCatalog] = useState<{
@@ -294,7 +312,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({ isOpen, on
   const loadTabData = async (tab: TabType) => {
     setLoading(true);
     try {
-      if (tab === 'members') {
+      if (tab === 'members' || tab === 'roles') {
         const [membersData, rolesData, catalogData] = await Promise.all([
           api.admin.listMembers(),
           api.roles.list().catch(() => []),
@@ -724,6 +742,31 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({ isOpen, on
     }
   };
 
+  const getTabBreadcrumb = (tab: TabType): { group: string; name: string } => {
+    switch (tab) {
+      case 'members':
+        return { group: '组织', name: '成员治理' };
+      case 'roles':
+        return { group: '组织', name: '角色与细粒度权限' };
+      case 'ai':
+        return { group: '智能', name: '模型与 AI 提供商' };
+      case 'audit':
+        return { group: '智能', name: 'AI 合规审计' };
+      case 'downloads':
+        return { group: '安全与治理', name: '下载管控' };
+      case 'system':
+        return { group: '安全与治理', name: '系统操作审计' };
+      case 'storage':
+        return { group: '安全与治理', name: '存储配额监控' };
+      case 'workspaces':
+        return { group: '工作区与品牌', name: '工作区拓扑' };
+      case 'branding':
+        return { group: '工作区与品牌', name: '品牌与白标设置' };
+      default:
+        return { group: '管理', name: '控制台' };
+    }
+  };
+
   if (!isOpen) return null;
 
   if (isMobile) {
@@ -754,178 +797,243 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({ isOpen, on
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-100">
-      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl shadow-modal w-full max-w-5xl h-[88vh] max-h-[780px] flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/50 backdrop-blur-xs animate-in fade-in duration-100">
+      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl shadow-2xl w-[92vw] max-w-5xl xl:max-w-6xl h-[85vh] flex flex-col overflow-hidden">
         {/* Modal Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-950/40 shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-brand-100 dark:bg-brand-950/80 text-brand-600 dark:text-brand-400 flex items-center justify-center font-bold">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/40 shrink-0">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-lg bg-brand-100 dark:bg-brand-950/80 text-brand-600 dark:text-brand-400 flex items-center justify-center font-bold shrink-0">
               <Shield className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
-                企业组织管理控制台
-              </h2>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                管理员专属：统一成员治理、下载管控与权限次数配置、系统审计日志与存储配额
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm sm:text-base font-bold text-zinc-900 dark:text-zinc-100">
+                  企业组织管理控制台
+                </h2>
+                <span className="text-zinc-300 dark:text-zinc-700">/</span>
+                <span className="text-xs font-semibold text-brand-600 dark:text-brand-400">
+                  {getTabBreadcrumb(activeTab).group} · {getTabBreadcrumb(activeTab).name}
+                </span>
+              </div>
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 hidden sm:block">
+                组织成员治理、自定义角色权限、AI 模型中继、下载管控与安全审计日志
               </p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg transition-colors"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Modal Navigation Tabs */}
-        <div className="flex items-center px-6 border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 gap-6 shrink-0 overflow-x-auto">
-          <button
-            onClick={() => setActiveTab('members')}
-            className={cn(
-              'py-3 text-xs font-semibold border-b-2 flex items-center gap-1.5 transition-colors whitespace-nowrap',
-              activeTab === 'members'
-                ? 'border-brand-600 text-brand-600 dark:border-brand-400 dark:text-brand-400'
-                : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
-            )}
-          >
-            <Users className="w-3.5 h-3.5" /> 角色与组织成员
-          </button>
-
-          <button
-            onClick={() => setActiveTab('ai')}
-            className={cn(
-              'py-3 text-xs font-semibold border-b-2 flex items-center gap-1.5 transition-colors whitespace-nowrap',
-              activeTab === 'ai'
-                ? 'border-brand-600 text-brand-600 dark:border-brand-400 dark:text-brand-400'
-                : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
-            )}
-          >
-            <Sparkles className="w-3.5 h-3.5" /> 模型与 AI
-          </button>
-
-          <button
-            onClick={() => setActiveTab('workspaces')}
-            className={cn(
-              'py-3 text-xs font-semibold border-b-2 flex items-center gap-1.5 transition-colors whitespace-nowrap',
-              activeTab === 'workspaces'
-                ? 'border-brand-600 text-brand-600 dark:border-brand-400 dark:text-brand-400'
-                : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
-            )}
-          >
-            <Building className="w-3.5 h-3.5" /> 工作区拓扑
-          </button>
-
-          <button
-            onClick={() => setActiveTab('downloads')}
-            className={cn(
-              'py-3 text-xs font-semibold border-b-2 flex items-center gap-1.5 transition-colors whitespace-nowrap',
-              activeTab === 'downloads'
-                ? 'border-brand-600 text-brand-600 dark:border-brand-400 dark:text-brand-400'
-                : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
-            )}
-          >
-            <Download className="w-3.5 h-3.5" /> 下载管控与记录
-          </button>
-
-          <button
-            onClick={() => setActiveTab('system')}
-            className={cn(
-              'py-3 text-xs font-semibold border-b-2 flex items-center gap-1.5 transition-colors whitespace-nowrap',
-              activeTab === 'system'
-                ? 'border-brand-600 text-brand-600 dark:border-brand-400 dark:text-brand-400'
-                : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
-            )}
-          >
-            <History className="w-3.5 h-3.5" /> 系统操作审计
-          </button>
-
-          <button
-            onClick={() => setActiveTab('audit')}
-            className={cn(
-              'py-3 text-xs font-semibold border-b-2 flex items-center gap-1.5 transition-colors whitespace-nowrap',
-              activeTab === 'audit'
-                ? 'border-brand-600 text-brand-600 dark:border-brand-400 dark:text-brand-400'
-                : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
-            )}
-          >
-            <Activity className="w-3.5 h-3.5" /> AI 合规审计
-          </button>
-
-          <button
-            onClick={() => setActiveTab('storage')}
-            className={cn(
-              'py-3 text-xs font-semibold border-b-2 flex items-center gap-1.5 transition-colors whitespace-nowrap',
-              activeTab === 'storage'
-                ? 'border-brand-600 text-brand-600 dark:border-brand-400 dark:text-brand-400'
-                : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
-            )}
-          >
-            <HardDrive className="w-3.5 h-3.5" /> 存储配额监控
-          </button>
-
-          <button
-            onClick={() => setActiveTab('branding')}
-            className={cn(
-              'py-3 text-xs font-semibold border-b-2 flex items-center gap-1.5 transition-colors whitespace-nowrap',
-              activeTab === 'branding'
-                ? 'border-brand-600 text-brand-600 dark:border-brand-400 dark:text-brand-400'
-                : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
-            )}
-          >
-            <Palette className="w-3.5 h-3.5" /> 品牌与白标设置
-          </button>
-
-          <div className="ml-auto flex items-center">
+          <div className="flex items-center gap-1.5">
             <button
               onClick={() => loadTabData(activeTab)}
               disabled={loading}
-              className="p-1.5 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 transition-colors"
-              title="刷新数据"
+              className="p-1.5 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg transition-colors"
+              title="刷新当前数据"
             >
-              <RefreshCw className={cn('w-3.5 h-3.5', loading && 'animate-spin text-brand-600')} />
+              <RefreshCw className={cn('w-4 h-4', loading && 'animate-spin text-brand-600')} />
+            </button>
+            <button
+              onClick={onClose}
+              className="p-1.5 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg transition-colors"
+              title="关闭"
+            >
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* Tab Body */}
-        <div className="flex-1 overflow-y-auto p-6 bg-zinc-50/30 dark:bg-zinc-950/20">
-          {loading && (
-            <div className="py-12 text-center text-xs text-zinc-400">正在获取最新管理数据...</div>
-          )}
-
-          {/* Tab 1: Members & Roles Governance */}
-          {!loading && activeTab === 'members' && (
-            <div className="space-y-4">
-              {/* Sub-tab Switcher Header */}
-              <div className="flex items-center justify-between pb-3 border-b border-zinc-200 dark:border-zinc-800">
-                <div className="flex items-center gap-2">
+        {/* Modal Body: Left Sidebar + Right Content Area */}
+        <div className="flex-1 flex overflow-hidden">
+          {/* Left Sidebar Menu */}
+          <aside className="w-52 shrink-0 border-r border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/40 p-3 flex flex-col justify-between overflow-y-auto">
+            <nav className="space-y-4">
+              {/* Group 1: 组织 */}
+              <div>
+                <div className="text-[11px] font-semibold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider px-2.5 py-1">
+                  组织
+                </div>
+                <div className="mt-1 space-y-0.5">
                   <button
-                    onClick={() => setMemberSubTab('roles')}
+                    onClick={() => handleSelectTab('members')}
                     className={cn(
-                      'px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5',
-                      memberSubTab === 'roles'
-                        ? 'bg-brand-600 text-white shadow-xs'
-                        : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700'
+                      'w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors text-left',
+                      activeTab === 'members'
+                        ? 'bg-brand-50 text-brand-700 dark:bg-brand-950/70 dark:text-brand-300 font-semibold shadow-xs'
+                        : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100/80 dark:text-zinc-400 dark:hover:text-zinc-200 dark:hover:bg-zinc-900/60'
                     )}
                   >
-                    <Shield className="w-3.5 h-3.5" /> 角色与权限治理 ({roles.length})
+                    <Users className="w-3.5 h-3.5 shrink-0" />
+                    <span>成员</span>
+                    {members.length > 0 && (
+                      <span className="ml-auto text-[10px] text-zinc-400 dark:text-zinc-500">
+                        {members.length}
+                      </span>
+                    )}
                   </button>
+
                   <button
-                    onClick={() => setMemberSubTab('members')}
+                    onClick={() => handleSelectTab('roles')}
                     className={cn(
-                      'px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5',
-                      memberSubTab === 'members'
-                        ? 'bg-brand-600 text-white shadow-xs'
-                        : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700'
+                      'w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors text-left',
+                      activeTab === 'roles'
+                        ? 'bg-brand-50 text-brand-700 dark:bg-brand-950/70 dark:text-brand-300 font-semibold shadow-xs'
+                        : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100/80 dark:text-zinc-400 dark:hover:text-zinc-200 dark:hover:bg-zinc-900/60'
                     )}
                   >
-                    <Users className="w-3.5 h-3.5" /> 组织成员列表 ({members.length})
+                    <Shield className="w-3.5 h-3.5 shrink-0" />
+                    <span>角色与权限</span>
+                    {roles.length > 0 && (
+                      <span className="ml-auto text-[10px] text-zinc-400 dark:text-zinc-500">
+                        {roles.length}
+                      </span>
+                    )}
                   </button>
                 </div>
+              </div>
 
-                {memberSubTab === 'roles' && (
+              {/* Group 2: 智能 */}
+              <div>
+                <div className="text-[11px] font-semibold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider px-2.5 py-1">
+                  智能
+                </div>
+                <div className="mt-1 space-y-0.5">
+                  <button
+                    onClick={() => handleSelectTab('ai')}
+                    className={cn(
+                      'w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors text-left',
+                      activeTab === 'ai'
+                        ? 'bg-brand-50 text-brand-700 dark:bg-brand-950/70 dark:text-brand-300 font-semibold shadow-xs'
+                        : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100/80 dark:text-zinc-400 dark:hover:text-zinc-200 dark:hover:bg-zinc-900/60'
+                    )}
+                  >
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                    <span>模型与 AI</span>
+                    {aiEnabled && (
+                      <span className="ml-auto w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                    )}
+                  </button>
+
+                  <button
+                    onClick={() => handleSelectTab('audit')}
+                    className={cn(
+                      'w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors text-left',
+                      activeTab === 'audit'
+                        ? 'bg-brand-50 text-brand-700 dark:bg-brand-950/70 dark:text-brand-300 font-semibold shadow-xs'
+                        : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100/80 dark:text-zinc-400 dark:hover:text-zinc-200 dark:hover:bg-zinc-900/60'
+                    )}
+                  >
+                    <Activity className="w-3.5 h-3.5 shrink-0" />
+                    <span>AI 合规审计</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Group 3: 安全与治理 */}
+              <div>
+                <div className="text-[11px] font-semibold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider px-2.5 py-1">
+                  安全与治理
+                </div>
+                <div className="mt-1 space-y-0.5">
+                  <button
+                    onClick={() => handleSelectTab('downloads')}
+                    className={cn(
+                      'w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors text-left',
+                      activeTab === 'downloads'
+                        ? 'bg-brand-50 text-brand-700 dark:bg-brand-950/70 dark:text-brand-300 font-semibold shadow-xs'
+                        : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100/80 dark:text-zinc-400 dark:hover:text-zinc-200 dark:hover:bg-zinc-900/60'
+                    )}
+                  >
+                    <Download className="w-3.5 h-3.5 shrink-0" />
+                    <span>下载管控</span>
+                  </button>
+
+                  <button
+                    onClick={() => handleSelectTab('system')}
+                    className={cn(
+                      'w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors text-left',
+                      activeTab === 'system'
+                        ? 'bg-brand-50 text-brand-700 dark:bg-brand-950/70 dark:text-brand-300 font-semibold shadow-xs'
+                        : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100/80 dark:text-zinc-400 dark:hover:text-zinc-200 dark:hover:bg-zinc-900/60'
+                    )}
+                  >
+                    <History className="w-3.5 h-3.5 shrink-0" />
+                    <span>系统操作审计</span>
+                  </button>
+
+                  <button
+                    onClick={() => handleSelectTab('storage')}
+                    className={cn(
+                      'w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors text-left',
+                      activeTab === 'storage'
+                        ? 'bg-brand-50 text-brand-700 dark:bg-brand-950/70 dark:text-brand-300 font-semibold shadow-xs'
+                        : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100/80 dark:text-zinc-400 dark:hover:text-zinc-200 dark:hover:bg-zinc-900/60'
+                    )}
+                  >
+                    <HardDrive className="w-3.5 h-3.5 shrink-0" />
+                    <span>存储配额</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Group 4: 工作区与品牌 */}
+              <div>
+                <div className="text-[11px] font-semibold text-zinc-400 dark:text-zinc-500 uppercase tracking-wider px-2.5 py-1">
+                  工作区与品牌
+                </div>
+                <div className="mt-1 space-y-0.5">
+                  <button
+                    onClick={() => handleSelectTab('workspaces')}
+                    className={cn(
+                      'w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors text-left',
+                      activeTab === 'workspaces'
+                        ? 'bg-brand-50 text-brand-700 dark:bg-brand-950/70 dark:text-brand-300 font-semibold shadow-xs'
+                        : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100/80 dark:text-zinc-400 dark:hover:text-zinc-200 dark:hover:bg-zinc-900/60'
+                    )}
+                  >
+                    <Building className="w-3.5 h-3.5 shrink-0" />
+                    <span>工作区</span>
+                  </button>
+
+                  <button
+                    onClick={() => handleSelectTab('branding')}
+                    className={cn(
+                      'w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors text-left',
+                      activeTab === 'branding'
+                        ? 'bg-brand-50 text-brand-700 dark:bg-brand-950/70 dark:text-brand-300 font-semibold shadow-xs'
+                        : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100/80 dark:text-zinc-400 dark:hover:text-zinc-200 dark:hover:bg-zinc-900/60'
+                    )}
+                  >
+                    <Palette className="w-3.5 h-3.5 shrink-0" />
+                    <span>品牌与白标</span>
+                  </button>
+                </div>
+              </div>
+            </nav>
+
+            <div className="pt-3 border-t border-zinc-200/80 dark:border-zinc-800 text-[10px] text-zinc-400 dark:text-zinc-500 text-center">
+              知序企业治理体系
+            </div>
+          </aside>
+
+          {/* Right Content Area */}
+          <main className="flex-1 overflow-y-auto p-6 bg-white dark:bg-zinc-900">
+            {loading && (
+              <div className="py-16 text-center text-xs text-zinc-400 flex flex-col items-center justify-center gap-2">
+                <RefreshCw className="w-4 h-4 animate-spin text-brand-600" />
+                <span>正在获取最新管理数据...</span>
+              </div>
+            )}
+
+            {/* Tab: Roles Governance */}
+            {!loading && activeTab === 'roles' && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between pb-3 border-b border-zinc-200 dark:border-zinc-800">
+                  <div>
+                    <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
+                      <Shield className="w-4 h-4 text-brand-600 dark:text-brand-400" />
+                      角色与细粒度权限治理
+                    </h3>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                      共 {roles.length} 个角色。配置组织级治理角色与权限矩阵，系统预置角色保护不可删除。
+                    </p>
+                  </div>
                   <button
                     onClick={() => setShowCreateRoleModal(true)}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium shadow-xs transition-colors"
@@ -933,29 +1041,16 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({ isOpen, on
                     <Plus className="w-3.5 h-3.5" />
                     <span>新建角色</span>
                   </button>
-                )}
-
-                {memberSubTab === 'members' && (
-                  <button
-                    onClick={() => setShowInviteModal(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium shadow-xs transition-colors"
-                  >
-                    <UserPlus className="w-3.5 h-3.5" />
-                    <span>邀请新成员</span>
-                  </button>
-                )}
-              </div>
-
-              {/* Scope Distinction Notice Banner */}
-              <div className="p-3 rounded-lg bg-blue-50/70 border border-blue-200/80 dark:bg-blue-950/30 dark:border-blue-800/50 flex items-start gap-2.5 text-xs text-blue-900 dark:text-blue-200">
-                <HelpCircle className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
-                <div className="leading-relaxed">
-                  <strong>权限治理提示：</strong>组织角色控制后台治理能力（如成员管理、角色配置、系统白标、审计合规等）；笔记内协作（所有者 / 可编辑 / 可查看）由各笔记独立控制，二者完全解耦隔离。
                 </div>
-              </div>
 
-              {/* Sub-view 1: Roles and Permissions */}
-              {memberSubTab === 'roles' && (
+                {/* Scope Distinction Notice Banner */}
+                <div className="p-3 rounded-lg bg-blue-50/70 border border-blue-200/80 dark:bg-blue-950/30 dark:border-blue-800/50 flex items-start gap-2.5 text-xs text-blue-900 dark:text-blue-200">
+                  <HelpCircle className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+                  <div className="leading-relaxed">
+                    <strong>权限治理提示：</strong>组织角色控制后台治理能力（如成员管理、角色配置、系统白标、审计合规等）；笔记内协作（所有者 / 可编辑 / 可查看）由各笔记独立控制，二者完全解耦隔离。
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-12 gap-5 min-h-[460px]">
                   {/* Left Column: Roles List (4 cols) */}
                   <div className="col-span-12 lg:col-span-4 border border-zinc-200 dark:border-zinc-800 rounded-xl bg-white dark:bg-zinc-900 overflow-hidden flex flex-col shadow-xs">
@@ -1132,22 +1227,41 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({ isOpen, on
                     )}
                   </div>
                 </div>
-              )}
+              </div>
+            )}
 
-              {/* Sub-view 2: Organization Members */}
-              {memberSubTab === 'members' && (
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between text-xs text-zinc-500">
-                    <div className="flex items-center gap-3">
-                      <span>当前组织成员总数：<strong>{members.length}</strong> 位</span>
-                    </div>
-                    <span className="text-[11px] text-zinc-400">
-                      提示：被禁用的成员将立即无法请求系统资源
-                    </span>
+            {/* Tab: Organization Members */}
+            {!loading && activeTab === 'members' && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between pb-3 border-b border-zinc-200 dark:border-zinc-800">
+                  <div>
+                    <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
+                      <Users className="w-4 h-4 text-brand-600 dark:text-brand-400" />
+                      组织成员治理
+                    </h3>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                      当前组织成员总数：<strong>{members.length}</strong> 位。管理成员角色绑定与登录账号状态。
+                    </p>
                   </div>
+                  <button
+                    onClick={() => setShowInviteModal(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium shadow-xs transition-colors"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>邀请新成员</span>
+                  </button>
+                </div>
 
-                  <div className="border border-zinc-200 dark:border-zinc-800 rounded-lg overflow-hidden bg-white dark:bg-zinc-900 shadow-xs">
-                    <table className="w-full text-left text-xs">
+                {/* Scope Distinction Notice Banner */}
+                <div className="p-3 rounded-lg bg-blue-50/70 border border-blue-200/80 dark:bg-blue-950/30 dark:border-blue-800/50 flex items-start gap-2.5 text-xs text-blue-900 dark:text-blue-200">
+                  <HelpCircle className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+                  <div className="leading-relaxed">
+                    <strong>权限治理提示：</strong>组织角色控制后台治理能力（如成员管理、角色配置、系统白标、审计合规等）；笔记内协作（所有者 / 可编辑 / 可查看）由各笔记独立控制，二者完全解耦隔离。
+                  </div>
+                </div>
+
+                <div className="border border-zinc-200 dark:border-zinc-800 rounded-lg overflow-hidden bg-white dark:bg-zinc-900 shadow-xs">
+                  <table className="w-full text-left text-xs">
                       <thead className="bg-zinc-50 dark:bg-zinc-800/50 text-zinc-500 font-semibold border-b border-zinc-200 dark:border-zinc-800">
                         <tr>
                           <th className="px-4 py-3">成员名称与邮箱</th>
@@ -1267,29 +1381,27 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({ isOpen, on
                       </tbody>
                     </table>
                   </div>
-                </div>
-              )}
-            </div>
-          )}
+              </div>
+            )}
 
           {/* Tab AI: Models & LLM Provider Configuration */}
           {!loading && activeTab === 'ai' && (
-            <div className="space-y-6">
+            <div className="space-y-5 max-w-3xl">
               {/* Header Description */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-zinc-100 dark:border-zinc-800 gap-2">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-zinc-200 dark:border-zinc-800 gap-2">
                 <div>
                   <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
                     <Sparkles className="w-4 h-4 text-brand-600 dark:text-brand-400" />
-                    企业大模型提供商配置 (Enterprise AI Gateway)
+                    企业大模型提供商配置
                   </h3>
                   <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
                     配置当前组织统一生效的 LLM 模型服务。支持本地私有化部署、标准 OpenAI 兼容服务及微软 Azure OpenAI。
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 shrink-0">
                   <span
                     className={cn(
-                      'text-[11px] px-2.5 py-1 rounded-full font-medium flex items-center gap-1',
+                      'text-[11px] px-2.5 py-1 rounded-full font-medium flex items-center gap-1.5',
                       aiEnabled
                         ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800'
                         : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400'
@@ -1306,37 +1418,22 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({ isOpen, on
                 </div>
               </div>
 
-              {/* Privacy & Safety Explanations */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="p-3.5 rounded-xl border border-sky-100 dark:border-sky-950/60 bg-sky-50/50 dark:bg-sky-950/20 text-xs text-sky-800 dark:text-sky-300 space-y-1">
-                  <div className="font-semibold flex items-center gap-1.5">
-                    <Shield className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-                    本地私有化模型 (Local AI)
-                  </div>
-                  <p className="text-[11px] text-sky-700/80 dark:text-sky-400/90 leading-relaxed">
-                    选择本地私有部署（如 Ollama / vLLM）时，所有知识推理与摘要请求均在组织内部网络闭环完成，零数据流出外网，满足绝密级数据保护要求。
-                  </p>
-                </div>
-
-                <div className="p-3.5 rounded-xl border border-indigo-100 dark:border-indigo-950/60 bg-indigo-50/50 dark:bg-indigo-950/20 text-xs text-indigo-800 dark:text-indigo-300 space-y-1">
-                  <div className="font-semibold flex items-center gap-1.5">
-                    <Lock className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-                    云端大模型与密钥托管安全 (Cloud LLM & Key)
-                  </div>
-                  <p className="text-[11px] text-indigo-700/80 dark:text-indigo-400/90 leading-relaxed">
-                    API Key 在落盘时使用 AES-256-GCM 工业级硬件级加密存储，前端网络响应严格自动脱敏；云端调用受敏感词脱敏、审计与防泄露机制约束。
-                  </p>
+              {/* Privacy & Safety Short Helper Callout */}
+              <div className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200 dark:border-zinc-800 flex items-start gap-2.5 text-xs text-zinc-600 dark:text-zinc-300">
+                <Shield className="w-4 h-4 text-brand-600 dark:text-brand-400 shrink-0 mt-0.5" />
+                <div className="leading-relaxed">
+                  <strong>安全与隐私声明：</strong>本地私有部署（Ollama/vLLM）零数据出网；云端 API Key 采用 AES-256-GCM 硬件级密文存储且网络响应严格脱敏，模型调用受合规审计保障。
                 </div>
               </div>
 
-              {/* Main Configuration Card */}
-              <div className="p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs space-y-5">
-                {/* Provider Type Selection */}
+              {/* Main Configuration Card - Single Column */}
+              <div className="p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs space-y-4">
+                {/* 1. Provider Type Segmented Control */}
                 <div>
                   <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-2">
                     大模型提供商协议 (Provider Protocol)
                   </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="inline-flex p-1 bg-zinc-100 dark:bg-zinc-800/80 rounded-lg border border-zinc-200/80 dark:border-zinc-700/60 w-full sm:w-auto">
                     <button
                       type="button"
                       onClick={() => {
@@ -1346,24 +1443,14 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({ isOpen, on
                         }
                       }}
                       className={cn(
-                        'p-3 rounded-lg border text-left transition-all flex flex-col gap-1',
+                        'flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all flex-1 sm:flex-initial',
                         aiProviderType === 'local'
-                          ? 'border-brand-600 bg-brand-50/30 dark:bg-brand-950/20 ring-1 ring-brand-500/20'
-                          : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/40'
+                          ? 'bg-white dark:bg-zinc-900 text-brand-600 dark:text-brand-400 shadow-xs font-semibold'
+                          : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                       )}
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-xs text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
-                          <Cpu className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400" />
-                          本地私有化 (Local)
-                        </span>
-                        {aiProviderType === 'local' && (
-                          <Check className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400" />
-                        )}
-                      </div>
-                      <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                        Ollama / vLLM / LocalAI (零外网流出)
-                      </span>
+                      <Cpu className="w-3.5 h-3.5" />
+                      <span>本地私有化 (Local)</span>
                     </button>
 
                     <button
@@ -1375,24 +1462,14 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({ isOpen, on
                         }
                       }}
                       className={cn(
-                        'p-3 rounded-lg border text-left transition-all flex flex-col gap-1',
+                        'flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all flex-1 sm:flex-initial',
                         aiProviderType === 'openai_compatible'
-                          ? 'border-brand-600 bg-brand-50/30 dark:bg-brand-950/20 ring-1 ring-brand-500/20'
-                          : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/40'
+                          ? 'bg-white dark:bg-zinc-900 text-brand-600 dark:text-brand-400 shadow-xs font-semibold'
+                          : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                       )}
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-xs text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
-                          <Server className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400" />
-                          OpenAI 兼容协议
-                        </span>
-                        {aiProviderType === 'openai_compatible' && (
-                          <Check className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400" />
-                        )}
-                      </div>
-                      <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                        OpenAI / DeepSeek / 通义千问 / 月之暗面等
-                      </span>
+                      <Server className="w-3.5 h-3.5" />
+                      <span>OpenAI 兼容协议</span>
                     </button>
 
                     <button
@@ -1401,72 +1478,61 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({ isOpen, on
                         setAiProviderType('azure_openai');
                       }}
                       className={cn(
-                        'p-3 rounded-lg border text-left transition-all flex flex-col gap-1',
+                        'flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all flex-1 sm:flex-initial',
                         aiProviderType === 'azure_openai'
-                          ? 'border-brand-600 bg-brand-50/30 dark:bg-brand-950/20 ring-1 ring-brand-500/20'
-                          : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/40'
+                          ? 'bg-white dark:bg-zinc-900 text-brand-600 dark:text-brand-400 shadow-xs font-semibold'
+                          : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                       )}
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-xs text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
-                          <Building className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400" />
-                          微软 Azure OpenAI
-                        </span>
-                        {aiProviderType === 'azure_openai' && (
-                          <Check className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400" />
-                        )}
-                      </div>
-                      <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                        企业专有部署实例与区域合规保障
-                      </span>
+                      <Building className="w-3.5 h-3.5" />
+                      <span>微软 Azure OpenAI</span>
                     </button>
                   </div>
                 </div>
 
-                {/* Form Fields: Base URL & Model */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                      API 基础地址 (Base URL) <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder={
-                        aiProviderType === 'local'
-                          ? 'http://localhost:11434/v1'
-                          : aiProviderType === 'azure_openai'
-                          ? 'https://your-resource.openai.azure.com'
-                          : 'https://api.openai.com/v1'
-                      }
-                      value={aiBaseUrl}
-                      onChange={(e) => setAiBaseUrl(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 text-xs font-mono outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
-                    />
-                    <p className="text-[11px] text-zinc-400 mt-1">
-                      必须以 <code>http://</code> 或 <code>https://</code> 开头
-                    </p>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                      模型标识 (Model Identifier) <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder={aiProviderType === 'local' ? 'llama3.2' : 'gpt-4o-mini'}
-                      value={aiModel}
-                      onChange={(e) => setAiModel(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 text-xs font-mono outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
-                    />
-                    <p className="text-[11px] text-zinc-400 mt-1">
-                      输入部署在提供商处的模型名称或部署名 (Deployment Name)
-                    </p>
-                  </div>
+                {/* 2. Base URL */}
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
+                    API 基础地址 (Base URL) <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder={
+                      aiProviderType === 'local'
+                        ? 'http://localhost:11434/v1'
+                        : aiProviderType === 'azure_openai'
+                        ? 'https://your-resource.openai.azure.com'
+                        : 'https://api.openai.com/v1'
+                    }
+                    value={aiBaseUrl}
+                    onChange={(e) => setAiBaseUrl(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 text-xs font-mono outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+                  />
+                  <p className="text-[11px] text-zinc-400 mt-1">
+                    必须以 <code>http://</code> 或 <code>https://</code> 开头
+                  </p>
                 </div>
 
-                {/* API Key Field */}
+                {/* 3. Model Identifier */}
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
+                    模型标识 (Model Identifier) <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder={aiProviderType === 'local' ? 'llama3.2' : 'gpt-4o-mini'}
+                    value={aiModel}
+                    onChange={(e) => setAiModel(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 text-xs font-mono outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+                  />
+                  <p className="text-[11px] text-zinc-400 mt-1">
+                    输入部署在提供商处的模型名称或部署名 (Deployment Name)
+                  </p>
+                </div>
+
+                {/* 4. API Key Field */}
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5">
@@ -1509,45 +1575,43 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({ isOpen, on
                   </p>
                 </div>
 
-                {/* Timeout & Enabled Switch */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-zinc-100 dark:border-zinc-800 items-center">
-                  <div>
-                    <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-                      单次推理超时阈值 (毫秒)
-                    </label>
-                    <input
-                      type="number"
-                      min={1000}
-                      max={120000}
-                      step={1000}
-                      value={aiTimeoutMs}
-                      onChange={(e) => setAiTimeoutMs(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 text-xs font-mono outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
-                    />
-                    <p className="text-[11px] text-zinc-400 mt-1">
-                      建议设置在 10000 ~ 30000ms 之间，避免长耗时阻塞界面交互
-                    </p>
-                  </div>
+                {/* 5. Timeout & Enabled Switch */}
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
+                    单次推理超时阈值 (毫秒)
+                  </label>
+                  <input
+                    type="number"
+                    min={1000}
+                    max={120000}
+                    step={1000}
+                    value={aiTimeoutMs}
+                    onChange={(e) => setAiTimeoutMs(Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 text-xs font-mono outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+                  />
+                  <p className="text-[11px] text-zinc-400 mt-1">
+                    建议设置在 10000 ~ 30000ms 之间，避免长耗时阻塞界面交互
+                  </p>
+                </div>
 
-                  <div className="flex items-center justify-between p-3 rounded-lg border border-zinc-200 dark:border-zinc-700/60 bg-zinc-50 dark:bg-zinc-800/40">
-                    <div>
-                      <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200 block">
-                        启用组织级模型配置
-                      </span>
-                      <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                        开启后当前组织所有笔记摘要、问答等均走此配置
-                      </span>
-                    </div>
-                    <label className="relative inline-flex items-center cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={aiEnabled}
-                        onChange={(e) => setAiEnabled(e.target.checked)}
-                        className="sr-only peer"
-                      />
-                      <div className="w-10 h-5 bg-zinc-300 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-brand-600"></div>
-                    </label>
+                <div className="flex items-center justify-between p-3.5 rounded-lg border border-zinc-200 dark:border-zinc-700/60 bg-zinc-50 dark:bg-zinc-800/40">
+                  <div>
+                    <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200 block">
+                      启用组织级模型配置
+                    </span>
+                    <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                      开启后当前组织所有笔记摘要、问答等均走此配置；关闭时回退为服务器环境变量兜底
+                    </span>
                   </div>
+                  <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={aiEnabled}
+                      onChange={(e) => setAiEnabled(e.target.checked)}
+                      className="sr-only peer"
+                    />
+                    <div className="w-10 h-5 bg-zinc-300 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-brand-600"></div>
+                  </label>
                 </div>
 
                 {/* Test Result Feedback Box */}
@@ -2507,6 +2571,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({ isOpen, on
               </div>
             </div>
           )}
+          </main>
         </div>
 
         {/* Modal Footer */}
