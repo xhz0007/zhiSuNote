@@ -253,6 +253,16 @@ export const TopBar: React.FC<TopBarProps> = ({
 
       {/* Right: Actions, Theme Toggle, User Avatar */}
       <div className="flex items-center gap-1.5">
+        {/* Mobile Search Icon Button (< 640px) */}
+        <button
+          type="button"
+          onClick={onOpenSearch}
+          className="sm:hidden p-2 rounded-lg text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors min-h-[38px] min-w-[38px] flex items-center justify-center"
+          title="全局搜索"
+        >
+          <Search className="w-4 h-4" />
+        </button>
+
         <Button
           variant="ghost"
           size="sm"

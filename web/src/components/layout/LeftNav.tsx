@@ -183,7 +183,7 @@ export const LeftNav: React.FC<LeftNavProps> = ({
             onClick={() => !isEditing && onSelectNotebook(nb.id)}
             style={{ paddingLeft: `${depth * 14 + 8}px` }}
             className={cn(
-              'group relative flex items-center justify-between py-1.5 pr-2 rounded-lg text-xs transition-colors cursor-pointer select-none',
+              'group relative flex items-center justify-between py-2 sm:py-1.5 pr-2 rounded-lg text-xs transition-colors cursor-pointer select-none min-h-[40px] sm:min-h-0',
               isActive
                 ? 'bg-indigo-50/80 text-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-200 font-medium'
                 : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100/70 dark:hover:bg-zinc-800/50 hover:text-zinc-900 dark:hover:text-zinc-200'
@@ -381,7 +381,7 @@ export const LeftNav: React.FC<LeftNavProps> = ({
             type="button"
             onClick={onSelectAllNotes}
             className={cn(
-              'w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg font-medium transition-colors text-left',
+              'w-full flex items-center gap-2 px-2.5 py-2 sm:py-1.5 rounded-lg font-medium transition-colors text-left min-h-[40px] sm:min-h-0',
               isAllNotesActive
                 ? 'bg-indigo-50 text-indigo-900 dark:bg-indigo-950/50 dark:text-indigo-200 font-semibold'
                 : 'hover:bg-zinc-100/80 dark:hover:bg-zinc-800/60 hover:text-zinc-900 dark:hover:text-zinc-100'
@@ -396,7 +396,7 @@ export const LeftNav: React.FC<LeftNavProps> = ({
               type="button"
               onClick={onSelectSharedWithMe}
               className={cn(
-                'w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg font-medium transition-colors text-left',
+                'w-full flex items-center gap-2 px-2.5 py-2 sm:py-1.5 rounded-lg font-medium transition-colors text-left min-h-[40px] sm:min-h-0',
                 isSharedActive
                   ? 'bg-indigo-50 text-indigo-900 dark:bg-indigo-950/50 dark:text-indigo-200 font-semibold'
                   : 'hover:bg-zinc-100/80 dark:hover:bg-zinc-800/60 hover:text-zinc-900 dark:hover:text-zinc-100'
@@ -412,7 +412,7 @@ export const LeftNav: React.FC<LeftNavProps> = ({
               type="button"
               onClick={onSelectFavorites}
               className={cn(
-                'w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg font-medium transition-colors text-left',
+                'w-full flex items-center gap-2 px-2.5 py-2 sm:py-1.5 rounded-lg font-medium transition-colors text-left min-h-[40px] sm:min-h-0',
                 isFavoritesActive
                   ? 'bg-amber-50 text-amber-900 dark:bg-amber-950/50 dark:text-amber-200 font-semibold'
                   : 'hover:bg-zinc-100/80 dark:hover:bg-zinc-800/60 hover:text-zinc-900 dark:hover:text-zinc-100'
@@ -427,7 +427,7 @@ export const LeftNav: React.FC<LeftNavProps> = ({
             <button
               type="button"
               onClick={onOpenTemplates}
-              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg font-medium transition-colors text-left hover:bg-zinc-100/80 dark:hover:bg-zinc-800/60 hover:text-zinc-900 dark:hover:text-zinc-100"
+              className="w-full flex items-center gap-2 px-2.5 py-2 sm:py-1.5 rounded-lg font-medium transition-colors text-left hover:bg-zinc-100/80 dark:hover:bg-zinc-800/60 hover:text-zinc-900 dark:hover:text-zinc-100 min-h-[40px] sm:min-h-0"
             >
               <LayoutTemplate className="w-4 h-4 shrink-0 text-blue-500" />
               <span className="flex-1 truncate">知识库模板</span>
@@ -438,7 +438,7 @@ export const LeftNav: React.FC<LeftNavProps> = ({
             type="button"
             onClick={onSelectTrash}
             className={cn(
-              'w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg font-medium transition-colors text-left',
+              'w-full flex items-center gap-2 px-2.5 py-2 sm:py-1.5 rounded-lg font-medium transition-colors text-left min-h-[40px] sm:min-h-0',
               isTrashActive
                 ? 'bg-red-50 text-red-900 dark:bg-red-950/50 dark:text-red-200 font-semibold'
                 : 'hover:bg-zinc-100/80 dark:hover:bg-zinc-800/60 hover:text-zinc-900 dark:hover:text-zinc-100'
@@ -498,9 +498,9 @@ export const LeftNav: React.FC<LeftNavProps> = ({
                     type="button"
                     onClick={() => onSelectTag(tag.id)}
                     className={cn(
-                      'w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg transition-colors text-left group',
+                      'w-full flex items-center justify-between px-2.5 py-2 sm:py-1.5 rounded-lg transition-colors text-left group min-h-[40px] sm:min-h-0',
                       isActive
-                        ? 'bg-indigo-50 text-indigo-900 dark:bg-indigo-950/50 dark:text-indigo-200 font-medium'
+                        ? 'bg-indigo-50 text-indigo-900 dark:bg-indigo-950/50 dark:text-indigo-200 font-semibold'
                         : 'hover:bg-zinc-100/70 dark:hover:bg-zinc-800/50 hover:text-zinc-900 dark:hover:text-zinc-200 text-zinc-600 dark:text-zinc-400'
                     )}
                   >

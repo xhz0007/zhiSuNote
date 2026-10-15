@@ -745,17 +745,18 @@ export const NoteEditorPane: React.FC<NoteEditorPaneProps> = ({
   return (
     <div className="h-full flex flex-col bg-white dark:bg-zinc-900 overflow-hidden relative">
       {/* Editor Top Toolbar */}
-      <div className="h-11 px-6 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between shrink-0 bg-white/80 dark:bg-zinc-900/80 backdrop-blur-xs z-10 no-print">
+      <div className="h-11 px-3 sm:px-6 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between shrink-0 bg-white/80 dark:bg-zinc-900/80 backdrop-blur-xs z-10 no-print">
         {/* Left: Save state & View mode toggles */}
-        <div className="flex items-center gap-3 text-xs">
+        <div className="flex items-center gap-2 sm:gap-3 text-xs min-w-0">
           {onBack && (
             <button
               type="button"
               onClick={onBack}
-              className="md:hidden p-1 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 mr-1"
+              className="md:hidden p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 min-h-[36px] flex items-center gap-1 mr-1 shrink-0"
               title="返回笔记列表"
             >
               <ArrowLeft className="w-4 h-4" />
+              <span className="text-xs font-medium">列表</span>
             </button>
           )}
 
@@ -833,16 +834,17 @@ export const NoteEditorPane: React.FC<NoteEditorPaneProps> = ({
         </div>
 
         {/* Right: Primary Tools (AI, Access Permissions, Attachments, Overflow Menu) */}
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           {/* AI Assist */}
           <Button
             variant="ghost"
             size="sm"
             onClick={handleAiSummarize}
             icon={<Sparkles className="w-3.5 h-3.5 text-indigo-500" />}
-            className="text-xs text-indigo-600 dark:text-indigo-400 bg-indigo-50/70 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-950/70"
+            className="text-xs text-indigo-600 dark:text-indigo-400 bg-indigo-50/70 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-950/70 px-2 sm:px-3"
+            title="企业 AI 智能分析"
           >
-            AI 智能分析
+            <span className="hidden sm:inline">AI 智能分析</span>
           </Button>
 
           {/* Access Permissions */}
@@ -851,9 +853,11 @@ export const NoteEditorPane: React.FC<NoteEditorPaneProps> = ({
             size="sm"
             onClick={() => setShowShareModal(true)}
             icon={<Users className="w-3.5 h-3.5 text-zinc-500" />}
-            className="text-xs"
+            className="text-xs px-2 sm:px-3"
+            title="查看与管理访问权限"
           >
-            访问权限 {sharedUserCount > 0 ? `(${sharedUserCount})` : ''}
+            <span className="hidden sm:inline">访问权限</span>
+            {sharedUserCount > 0 ? ` (${sharedUserCount})` : ''}
           </Button>
 
           {/* Attachments */}
@@ -863,11 +867,13 @@ export const NoteEditorPane: React.FC<NoteEditorPaneProps> = ({
             onClick={() => setShowAttachments(!showAttachments)}
             icon={<Paperclip className="w-3.5 h-3.5" />}
             className={cn(
-              'text-xs text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800',
+              'text-xs text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 px-2 sm:px-3',
               attachments.length > 0 && 'text-indigo-600 font-semibold dark:text-indigo-400'
             )}
+            title="查看附件列表"
           >
-            附件 {attachments.length > 0 ? `(${attachments.length})` : ''}
+            <span className="hidden sm:inline">附件</span>
+            {attachments.length > 0 ? ` (${attachments.length})` : ''}
           </Button>
 
           {/* Backlinks */}
@@ -881,11 +887,13 @@ export const NoteEditorPane: React.FC<NoteEditorPaneProps> = ({
             }}
             icon={<Link2 className="w-3.5 h-3.5" />}
             className={cn(
-              'text-xs text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800',
+              'text-xs text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 px-2 sm:px-3',
               backlinksList.length > 0 && 'text-indigo-600 font-semibold dark:text-indigo-400'
             )}
+            title="查看双向反向链接"
           >
-            反链 {backlinksList.length > 0 ? `(${backlinksList.length})` : ''}
+            <span className="hidden sm:inline">反链</span>
+            {backlinksList.length > 0 ? ` (${backlinksList.length})` : ''}
           </Button>
 
           {/* Comments */}
@@ -899,11 +907,13 @@ export const NoteEditorPane: React.FC<NoteEditorPaneProps> = ({
             }}
             icon={<MessageSquare className="w-3.5 h-3.5" />}
             className={cn(
-              'text-xs text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800',
+              'text-xs text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 px-2 sm:px-3',
               commentsList.length > 0 && 'text-indigo-600 font-semibold dark:text-indigo-400'
             )}
+            title="查看评论与讨论"
           >
-            评论 {commentsList.length > 0 ? `(${commentsList.length})` : ''}
+            <span className="hidden sm:inline">评论</span>
+            {commentsList.length > 0 ? ` (${commentsList.length})` : ''}
           </Button>
 
           {/* Overflow Menu (···) */}
@@ -1079,7 +1089,7 @@ export const NoteEditorPane: React.FC<NoteEditorPaneProps> = ({
       {/* Editor Body */}
       <div className="flex-1 flex flex-col overflow-hidden">
         {/* Note Title & Tags Bar */}
-        <div className="px-8 pt-6 pb-2 shrink-0">
+        <div className="px-4 sm:px-8 pt-4 sm:pt-6 pb-2 shrink-0">
           {/* Permission & Security Badge Row */}
           <div className="flex items-center gap-2 mb-2.5">
             <button
@@ -1137,7 +1147,7 @@ export const NoteEditorPane: React.FC<NoteEditorPaneProps> = ({
             onChange={handleTitleChange}
             readOnly={isViewer}
             className={cn(
-              "w-full text-2xl font-bold bg-transparent border-none text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-300 dark:placeholder:text-zinc-600 focus:outline-none",
+              "w-full text-xl sm:text-2xl font-bold bg-transparent border-none text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-300 dark:placeholder:text-zinc-600 focus:outline-none",
               isViewer && "cursor-default select-text"
             )}
           />
@@ -1255,7 +1265,7 @@ export const NoteEditorPane: React.FC<NoteEditorPaneProps> = ({
         </div>
 
         {/* Content Pane (Edit / Preview / Split) */}
-        <div className="flex-1 overflow-hidden flex px-8 pb-4">
+        <div className="flex-1 overflow-hidden flex px-4 sm:px-8 pb-4">
           {(viewMode === 'edit' || viewMode === 'split') && (
             <div className={cn('h-full flex flex-col', viewMode === 'split' ? 'w-1/2 pr-4 border-r border-zinc-200 dark:border-zinc-800' : 'w-full')}>
               {/* Quick Markdown Formatting Toolbar or Read-only banner */}
@@ -1268,7 +1278,7 @@ export const NoteEditorPane: React.FC<NoteEditorPaneProps> = ({
                   <span className="text-[11px] text-amber-600/80 dark:text-amber-400/80">如需编辑请联系笔记所有者</span>
                 </div>
               ) : (
-                <div className="py-1 px-1 mb-1 border-b border-zinc-100 dark:border-zinc-800/80 flex items-center gap-0.5 text-zinc-500 dark:text-zinc-400 flex-wrap shrink-0 no-print">
+                <div className="py-1 px-1 mb-1 border-b border-zinc-100 dark:border-zinc-800/80 flex items-center gap-0.5 text-zinc-500 dark:text-zinc-400 overflow-x-auto no-scrollbar max-w-full shrink-0 no-print">
                   <button
                     type="button"
                     onClick={() => applyFormat('bold')}
@@ -1578,7 +1588,7 @@ export const NoteEditorPane: React.FC<NoteEditorPaneProps> = ({
 
       {/* AI Assistant Drawer */}
       {showAiPanel && (
-        <div className="absolute right-0 top-11 bottom-0 w-80 sm:w-96 bg-white dark:bg-zinc-900 border-l border-zinc-200 dark:border-zinc-800 shadow-modal z-20 flex flex-col animate-in slide-in-from-right duration-200">
+        <div className="absolute right-0 top-11 bottom-0 w-full sm:w-96 max-w-full bg-white dark:bg-zinc-900 border-l border-zinc-200 dark:border-zinc-800 shadow-modal z-20 flex flex-col animate-in slide-in-from-right duration-200">
           <div className="h-11 px-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
             <div className="flex items-center gap-2 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
               <Sparkles className="w-4 h-4 text-purple-500" />
@@ -1737,7 +1747,7 @@ export const NoteEditorPane: React.FC<NoteEditorPaneProps> = ({
 
       {/* Backlinks & Referencing Notes Drawer */}
       {showBacklinks && (
-        <div className="absolute right-0 top-11 bottom-0 w-80 sm:w-96 bg-white dark:bg-zinc-900 border-l border-zinc-200 dark:border-zinc-800 shadow-modal z-20 flex flex-col animate-in slide-in-from-right duration-150 no-print">
+        <div className="absolute right-0 top-11 bottom-0 w-full sm:w-96 max-w-full bg-white dark:bg-zinc-900 border-l border-zinc-200 dark:border-zinc-800 shadow-modal z-20 flex flex-col animate-in slide-in-from-right duration-150 no-print">
           <div className="h-11 px-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
             <div className="flex items-center gap-2 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
               <Link2 className="w-4 h-4 text-indigo-600" />
@@ -1799,7 +1809,7 @@ export const NoteEditorPane: React.FC<NoteEditorPaneProps> = ({
 
       {/* Comments & Collaboration Drawer */}
       {showComments && (
-        <div className="absolute right-0 top-11 bottom-0 w-80 sm:w-96 bg-white dark:bg-zinc-900 border-l border-zinc-200 dark:border-zinc-800 shadow-modal z-20 flex flex-col animate-in slide-in-from-right duration-150 no-print">
+        <div className="absolute right-0 top-11 bottom-0 w-full sm:w-96 max-w-full bg-white dark:bg-zinc-900 border-l border-zinc-200 dark:border-zinc-800 shadow-modal z-20 flex flex-col animate-in slide-in-from-right duration-150 no-print">
           <div className="h-11 px-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
             <div className="flex items-center gap-2 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
               <MessageSquare className="w-4 h-4 text-emerald-600" />

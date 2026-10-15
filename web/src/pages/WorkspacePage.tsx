@@ -14,15 +14,29 @@ import { CommandPalette } from '../components/workspace/CommandPalette';
 import { TemplateModal } from '../components/workspace/TemplateModal';
 import { AdminConsoleModal } from '../components/workspace/AdminConsoleModal';
 import { AdvancedFilterState } from '../components/workspace/AdvancedFilterDrawer';
+import { Compass, List, BookOpen } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { cn } from '../lib/utils';
+
+type MobileTab = 'nav' | 'list' | 'note';
 
 export const WorkspacePage: React.FC = () => {
   const { toggleTheme } = useTheme();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialNoteId = searchParams.get('noteId');
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [mobileView, setMobileView] = useState<'list' | 'editor'>('list');
+  const [mobileTab, setMobileTab] = useState<MobileTab>(() => (initialNoteId ? 'note' : 'list'));
+  const [isMobile, setIsMobile] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+
+  useEffect(() => {
+    const handleResize = () => {
+      setIsMobile(window.innerWidth < 768);
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
   const [notebooks, setNotebooks] = useState<Notebook[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
   const [notes, setNotes] = useState<NoteListItem[]>([]);
@@ -57,8 +71,11 @@ export const WorkspacePage: React.FC = () => {
     const qNoteId = searchParams.get('noteId');
     if (qNoteId && qNoteId !== selectedNoteId) {
       setSelectedNoteId(qNoteId);
+      if (isMobile) {
+        setMobileTab('note');
+      }
     }
-  }, [searchParams]);
+  }, [searchParams, isMobile]);
 
   const [advancedFilters, setAdvancedFilters] = useState<AdvancedFilterState>({
     datePreset: 'all',
@@ -356,8 +373,19 @@ export const WorkspacePage: React.FC = () => {
     <div className="h-screen w-screen flex flex-col overflow-hidden bg-zinc-50 dark:bg-zinc-950">
       {/* TopBar */}
       <TopBar
-        onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
-        onNewNote={handleCreateNote}
+        onToggleSidebar={() => {
+          if (isMobile) {
+            setMobileTab((prev) => (prev === 'nav' ? 'list' : 'nav'));
+          } else {
+            setSidebarOpen(!sidebarOpen);
+          }
+        }}
+        onNewNote={() => {
+          handleCreateNote();
+          if (isMobile) {
+            setMobileTab('note');
+          }
+        }}
         onOpenImport={() => setShowImportModal(true)}
         onOpenSearch={() => setShowSearchModal(true)}
         onOpenSettings={() => setShowSettingsModal(true)}
@@ -370,27 +398,28 @@ export const WorkspacePage: React.FC = () => {
           setCurrentWorkspace(ws);
           setSelectedNotebookId(null);
           loadNotebooksAndTags(ws.id);
+          if (isMobile) {
+            setMobileTab('list');
+          }
         }}
         onCreateWorkspace={handleCreateWorkspace}
-        onSelectNote={(noteId) => setSelectedNoteId(noteId)}
+        onSelectNote={(noteId) => {
+          setSelectedNoteId(noteId);
+          if (isMobile) {
+            setMobileTab('note');
+          }
+        }}
       />
 
-      {/* Main 3-Column Workspace */}
+      {/* Main Workspace Layout */}
       <div className="flex-1 flex overflow-hidden relative">
-        {/* Mobile Backdrop */}
-        {sidebarOpen && (
-          <div
-            className="fixed inset-0 bg-black/40 z-30 md:hidden backdrop-blur-xs"
-            onClick={() => setSidebarOpen(false)}
-          />
-        )}
-
         {/* Left Column: Navigation Sidebar */}
         <aside
           className={cn(
             'h-full bg-white dark:bg-zinc-900 border-r border-zinc-200 dark:border-zinc-800 shrink-0 transition-all duration-200 ease-in-out no-print',
-            'fixed md:static inset-y-0 left-0 z-40 md:z-10 shadow-lg md:shadow-none',
-            sidebarOpen ? 'w-60 translate-x-0' : 'w-0 -translate-x-full md:translate-x-0 md:w-0 overflow-hidden'
+            mobileTab === 'nav' ? 'w-full block pb-16 overflow-y-auto' : 'hidden md:block',
+            'md:static md:z-10 md:pb-0',
+            sidebarOpen ? 'md:w-60' : 'md:w-0 md:overflow-hidden'
           )}
         >
           <LeftNav
@@ -407,7 +436,7 @@ export const WorkspacePage: React.FC = () => {
               setSelectedNotebookId(null);
               setSelectedTagId(null);
               setSearchQuery('');
-              if (window.innerWidth < 768) setSidebarOpen(false);
+              setMobileTab('list');
             }}
             onSelectSharedWithMe={() => {
               setIsSharedActive(true);
@@ -415,7 +444,7 @@ export const WorkspacePage: React.FC = () => {
               setSelectedNotebookId(null);
               setSelectedTagId(null);
               setSearchQuery('');
-              if (window.innerWidth < 768) setSidebarOpen(false);
+              setMobileTab('list');
             }}
             onSelectFavorites={() => {
               setIsFavoritesActive(true);
@@ -423,11 +452,10 @@ export const WorkspacePage: React.FC = () => {
               setSelectedNotebookId(null);
               setSelectedTagId(null);
               setSearchQuery('');
-              if (window.innerWidth < 768) setSidebarOpen(false);
+              setMobileTab('list');
             }}
             onOpenTemplates={() => {
               setShowTemplateModal(true);
-              if (window.innerWidth < 768) setSidebarOpen(false);
             }}
             onSelectNotebook={(id) => {
               setIsSharedActive(false);
@@ -435,7 +463,7 @@ export const WorkspacePage: React.FC = () => {
               setSelectedNotebookId(id);
               setSelectedTagId(null);
               setSearchQuery('');
-              if (window.innerWidth < 768) setSidebarOpen(false);
+              setMobileTab('list');
             }}
             onSelectTag={(id) => {
               setIsSharedActive(false);
@@ -443,11 +471,10 @@ export const WorkspacePage: React.FC = () => {
               setSelectedTagId(id);
               setSelectedNotebookId(null);
               setSearchQuery('');
-              if (window.innerWidth < 768) setSidebarOpen(false);
+              setMobileTab('list');
             }}
             onSelectTrash={() => {
               setShowTrashModal(true);
-              if (window.innerWidth < 768) setSidebarOpen(false);
             }}
             onCreateNotebook={handleCreateNotebook}
             onCreateTag={handleCreateTag}
@@ -458,8 +485,9 @@ export const WorkspacePage: React.FC = () => {
         {/* Middle Column: Note List Pane */}
         <section
           className={cn(
-            'w-full md:w-80 shrink-0 h-full no-print',
-            mobileView === 'editor' && 'hidden md:block'
+            'h-full no-print transition-all duration-200',
+            mobileTab === 'list' ? 'w-full block pb-16' : 'hidden md:block',
+            'md:w-80 md:shrink-0 md:pb-0'
           )}
         >
           <NoteListPane
@@ -467,11 +495,11 @@ export const WorkspacePage: React.FC = () => {
             selectedNoteId={selectedNoteId}
             onSelectNote={(id) => {
               setSelectedNoteId(id);
-              setMobileView('editor');
+              setMobileTab('note');
             }}
             onNewNote={() => {
               handleCreateNote();
-              setMobileView('editor');
+              setMobileTab('note');
             }}
             isLoading={loadingNotes}
             title={getListTitle()}
@@ -491,15 +519,19 @@ export const WorkspacePage: React.FC = () => {
         {/* Right Column: Note Reading & Editing Main Stage */}
         <main
           className={cn(
-            'flex-1 h-full overflow-hidden',
-            mobileView === 'list' && 'hidden md:block'
+            'h-full overflow-hidden transition-all duration-200',
+            mobileTab === 'note' ? 'w-full block pb-16' : 'hidden md:block',
+            'md:flex-1 md:pb-0'
           )}
         >
           <NoteEditorPane
             note={activeNote}
             onUpdateNote={handleUpdateActiveNote}
             onTrashNote={handleTrashNote}
-            onSelectNote={(id) => setSelectedNoteId(id)}
+            onSelectNote={(id) => {
+              setSelectedNoteId(id);
+              setMobileTab('note');
+            }}
             allTags={tags}
             notebooks={notebooks}
             onRefreshTags={loadNotebooksAndTags}
@@ -515,8 +547,9 @@ export const WorkspacePage: React.FC = () => {
               setActiveNoteError(null);
               setSelectedNoteId(null);
               setActiveNote(null);
+              setMobileTab('list');
             }}
-            onBack={() => setMobileView('list')}
+            onBack={() => setMobileTab('list')}
           />
         </main>
       </div>
@@ -578,6 +611,9 @@ export const WorkspacePage: React.FC = () => {
         onClose={() => setShowSearchModal(false)}
         onSelectNote={(id) => {
           setSelectedNoteId(id);
+          if (isMobile) {
+            setMobileTab('note');
+          }
         }}
       />
 
@@ -592,6 +628,61 @@ export const WorkspacePage: React.FC = () => {
         isOpen={showAdminConsoleModal}
         onClose={() => setShowAdminConsoleModal(false)}
       />
+
+      {/* Mobile Bottom Navigation Bar (< 768px, pb-safe for iOS Home Indicator) */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border-t border-zinc-200 dark:border-zinc-800 pb-safe">
+        <div className="flex items-center justify-around h-14 px-2">
+          <button
+            type="button"
+            onClick={() => setMobileTab('nav')}
+            className={cn(
+              'flex flex-col items-center justify-center flex-1 py-1 min-h-[44px] transition-colors',
+              mobileTab === 'nav'
+                ? 'text-brand-600 dark:text-brand-400 font-semibold'
+                : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'
+            )}
+            title="导航"
+          >
+            <Compass className="w-5 h-5 mb-0.5" />
+            <span className="text-[11px]">导航</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMobileTab('list')}
+            className={cn(
+              'flex flex-col items-center justify-center flex-1 py-1 min-h-[44px] transition-colors relative',
+              mobileTab === 'list'
+                ? 'text-brand-600 dark:text-brand-400 font-semibold'
+                : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'
+            )}
+            title="列表"
+          >
+            <List className="w-5 h-5 mb-0.5" />
+            <span className="text-[11px]">列表</span>
+            {notes.length > 0 && (
+              <span className="absolute top-1 right-[22%] text-[9px] px-1 py-0.2 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 font-mono">
+                {notes.length}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMobileTab('note')}
+            className={cn(
+              'flex flex-col items-center justify-center flex-1 py-1 min-h-[44px] transition-colors',
+              mobileTab === 'note'
+                ? 'text-brand-600 dark:text-brand-400 font-semibold'
+                : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'
+            )}
+            title="笔记"
+          >
+            <BookOpen className="w-5 h-5 mb-0.5" />
+            <span className="text-[11px]">笔记</span>
+          </button>
+        </div>
+      </nav>
     </div>
   );
 };

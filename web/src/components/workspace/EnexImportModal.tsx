@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Notebook } from '../../types';
 import { api } from '../../lib/api';
 import { Button } from '../common/Button';
@@ -24,8 +24,44 @@ export const EnexImportModal: React.FC<EnexImportModalProps> = ({
   const [isUploading, setIsUploading] = useState(false);
   const [report, setReport] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
+  const [isMobile, setIsMobile] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+
+  useEffect(() => {
+    const handleResize = () => setIsMobile(window.innerWidth < 768);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
 
   if (!isOpen) return null;
+
+  if (isMobile) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-modal w-full max-w-sm p-6 flex flex-col items-center text-center space-y-4">
+          <div className="w-14 h-14 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shadow-xs">
+            <UploadCloud className="w-7 h-7" />
+          </div>
+          <div className="space-y-1.5">
+            <h3 className="text-base font-bold text-zinc-900 dark:text-zinc-100">
+              请在桌面端导入笔记本
+            </h3>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+              ENEX 笔记本导入包含大文件解析、附件提取与笔记批量转换。为获得最佳上传速度与转换体验，请在桌面端浏览器（宽度 ≥ 768px）中操作。
+            </p>
+          </div>
+          <Button
+            variant="primary"
+            onClick={onClose}
+            className="w-full text-xs font-semibold py-2.5 min-h-[44px]"
+          >
+            知道了
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {

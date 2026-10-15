@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { api } from '../../lib/api';
-import { Search, FileText, Folder, Clock, Loader2, ArrowRight } from 'lucide-react';
+import { Search, FileText, Folder, Clock, Loader2, ArrowRight, X } from 'lucide-react';
 import { formatDate, cn } from '../../lib/utils';
 
 interface SearchModalProps {
@@ -71,9 +71,9 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose, onSel
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-start justify-center pt-20 p-4 z-50 animate-in fade-in duration-100">
+    <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-start justify-center pt-3 sm:pt-20 p-2 sm:p-4 z-50 animate-in fade-in duration-100">
       <div
-        className="w-full max-w-xl bg-white dark:bg-zinc-900 rounded-xl shadow-modal border border-zinc-200 dark:border-zinc-800 overflow-hidden text-xs flex flex-col"
+        className="w-full max-w-xl bg-white dark:bg-zinc-900 rounded-xl shadow-modal border border-zinc-200 dark:border-zinc-800 overflow-hidden text-xs flex flex-col max-h-[85vh] sm:max-h-[70vh]"
         onKeyDown={handleKeyDown}
       >
         {/* Search Input Bar */}
@@ -91,6 +91,14 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose, onSel
           <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-mono text-zinc-400 bg-zinc-100 dark:bg-zinc-800 rounded border border-zinc-200 dark:border-zinc-700">
             Esc
           </kbd>
+          <button
+            type="button"
+            onClick={onClose}
+            className="sm:hidden p-1.5 rounded-lg text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 min-h-[36px] min-w-[36px] flex items-center justify-center"
+            title="关闭搜索"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
 
         {/* Results List */}

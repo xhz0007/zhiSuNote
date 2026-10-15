@@ -46,6 +46,24 @@
   }
 }
 
+/* iOS Safe Area & Mobile Ergonomics */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.bottom-safe {
+  bottom: env(safe-area-inset-bottom, 0px);
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
 /* Subtle modern scrollbar (Linear / Notion style) */
 ::-webkit-scrollbar {
   width: 5px;

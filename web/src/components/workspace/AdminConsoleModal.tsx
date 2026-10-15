@@ -29,7 +29,9 @@ import {
   HelpCircle,
   Plus,
   Check,
+  Monitor,
 } from 'lucide-react';
+import { Button } from '../common/Button';
 import { RoleItem, PermissionGroup, PermissionDefinition } from '../../types';
 import { cn, formatDate } from '../../lib/utils';
 
@@ -49,6 +51,17 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({ isOpen, on
 
   const [activeTab, setActiveTab] = useState<TabType>('members');
   const [loading, setLoading] = useState(false);
+  const [isMobile, setIsMobile] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+
+  useEffect(() => {
+    const handleResize = () => {
+      setIsMobile(window.innerWidth < 768);
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
 
   // Tab Data States
   const [members, setMembers] = useState<any[]>([]);
@@ -634,6 +647,33 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({ isOpen, on
   };
 
   if (!isOpen) return null;
+
+  if (isMobile) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-modal w-full max-w-sm p-6 flex flex-col items-center text-center space-y-4">
+          <div className="w-14 h-14 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shadow-xs">
+            <Monitor className="w-7 h-7" />
+          </div>
+          <div className="space-y-1.5">
+            <h3 className="text-base font-bold text-zinc-900 dark:text-zinc-100">
+              请在桌面端访问管理控制台
+            </h3>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+              企业组织管理控制台包含组织成员治理、自定义角色权限矩阵、安全审计日志与下载管控等高密度运维操作。为确保操作准确性与安全审计完整性，请使用桌面端浏览器（宽度 ≥ 768px）登录并访问。
+            </p>
+          </div>
+          <Button
+            variant="primary"
+            onClick={onClose}
+            className="w-full text-xs font-semibold py-2.5 min-h-[44px]"
+          >
+            知道了
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-100">
