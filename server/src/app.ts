@@ -83,6 +83,8 @@ import { notificationsRouter } from './modules/collaboration/collaboration.route
 import { brandingRouter } from './modules/branding/branding.routes';
 import { agentRouter } from './modules/agent/agent.routes';
 import { rolesRouter } from './modules/roles/roles.routes';
+import { aiConfigRouter } from './modules/ai/ai-config.routes';
+import { clipperRouter } from './modules/clipper/clipper.routes';
 
 // Authentication Routes
 app.use('/api/auth', authRouter);
@@ -103,10 +105,12 @@ app.use('/api/notes/:noteId/tags', noteTagRouter);
 app.use('/api/tags', tagRouter);
 app.use('/api/attachments', attachmentRouter);
 app.use('/api/import', enexRouter);
+app.use('/api/clipper', clipperRouter);
 app.use('/api/ai', aiRouter);
 app.use('/api/templates', templatesRouter);
 app.use('/api/admin', adminRouter);
 app.use('/api/org/branding', brandingRouter);
+app.use('/api/org/ai-config', aiConfigRouter);
 app.use('/api/org', rolesRouter);
 
 

@@ -14,6 +14,7 @@ import {
   CornerDownLeft,
   ArrowUpDown,
   Loader2,
+  Globe,
 } from 'lucide-react';
 import { cn, formatDate } from '../../lib/utils';
 import { useBranding } from '../../context/BrandingContext';
@@ -27,6 +28,7 @@ interface CommandPaletteProps {
   onOpenTrash: () => void;
   onOpenShared: () => void;
   onOpenEnex: () => void;
+  onOpenClipper?: () => void;
   onToggleTheme: () => void;
   onSelectNote: (noteId: string) => void;
   onOpenAdminConsole?: () => void;
@@ -50,6 +52,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onOpenTrash,
   onOpenShared,
   onOpenEnex,
+  onOpenClipper,
   onToggleTheme,
   onSelectNote,
   onOpenAdminConsole,
@@ -130,6 +133,16 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       icon: <UploadCloud className="w-4 h-4 text-emerald-500" />,
       action: () => {
         onOpenEnex();
+        onClose();
+      },
+      group: 'actions',
+    },
+    {
+      id: 'web-clipper',
+      title: '从链接剪藏网页文章 (Web Clipper)...',
+      icon: <Globe className="w-4 h-4 text-emerald-600" />,
+      action: () => {
+        if (onOpenClipper) onOpenClipper();
         onClose();
       },
       group: 'actions',

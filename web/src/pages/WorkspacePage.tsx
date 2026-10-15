@@ -13,6 +13,7 @@ import { SettingsModal } from '../components/workspace/SettingsModal';
 import { CommandPalette } from '../components/workspace/CommandPalette';
 import { TemplateModal } from '../components/workspace/TemplateModal';
 import { AdminConsoleModal } from '../components/workspace/AdminConsoleModal';
+import { WebClipperModal } from '../components/workspace/WebClipperModal';
 import { AdvancedFilterState } from '../components/workspace/AdvancedFilterDrawer';
 import { Compass, List, BookOpen } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
@@ -94,6 +95,7 @@ export const WorkspacePage: React.FC = () => {
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [showTemplateModal, setShowTemplateModal] = useState(false);
   const [showAdminConsoleModal, setShowAdminConsoleModal] = useState(false);
+  const [showClipperModal, setShowClipperModal] = useState(false);
 
   // Global Command+K / Ctrl+K shortcut
   useEffect(() => {
@@ -387,6 +389,7 @@ export const WorkspacePage: React.FC = () => {
           }
         }}
         onOpenImport={() => setShowImportModal(true)}
+        onOpenClipper={() => setShowClipperModal(true)}
         onOpenSearch={() => setShowSearchModal(true)}
         onOpenSettings={() => setShowSettingsModal(true)}
         onOpenAdminConsole={() => setShowAdminConsoleModal(true)}
@@ -569,6 +572,7 @@ export const WorkspacePage: React.FC = () => {
           setSelectedTagId(null);
         }}
         onOpenEnex={() => setShowImportModal(true)}
+        onOpenClipper={() => setShowClipperModal(true)}
         onToggleTheme={toggleTheme}
         onSelectNote={(id) => setSelectedNoteId(id)}
       />
@@ -627,6 +631,21 @@ export const WorkspacePage: React.FC = () => {
       <AdminConsoleModal
         isOpen={showAdminConsoleModal}
         onClose={() => setShowAdminConsoleModal(false)}
+      />
+
+      {/* Web Clipper Modal */}
+      <WebClipperModal
+        isOpen={showClipperModal}
+        onClose={() => setShowClipperModal(false)}
+        notebooks={notebooks}
+        defaultNotebookId={selectedNotebookId || undefined}
+        onSuccess={(note) => {
+          setSelectedNoteId(note.id);
+          loadNotes();
+          if (isMobile) {
+            setMobileTab('note');
+          }
+        }}
       />
 
       {/* Mobile Bottom Navigation Bar (< 768px, pb-safe for iOS Home Indicator) */}

@@ -84,6 +84,13 @@ export const PERMISSION_CATALOG: PermissionDefinition[] = [
     category: 'governance_and_compliance',
     categoryName: '系统合规与配置',
   },
+  {
+    key: 'ai.manage',
+    name: '模型与 AI 提供商管理',
+    description: '配置企业大模型提供商（本地/OpenAI兼容/Azure OpenAI）、测试连接与启用状态',
+    category: 'governance_and_compliance',
+    categoryName: '系统合规与配置',
+  },
 
   // 3. 内容创作与协作
   {

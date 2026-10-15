@@ -145,7 +145,14 @@ export async function deleteNotebook(userId: string, notebookId: string) {
 
 export async function createNote(
   userId: string,
-  params: { notebookId: string; title: string; content?: string; contentFormat?: string }
+  params: {
+    notebookId: string;
+    title: string;
+    content?: string;
+    contentFormat?: string;
+    sourceUrl?: string | null;
+    metadata?: Record<string, any>;
+  }
 ) {
   const allowed = await canAccessNotebook(userId, params.notebookId, 'write');
   if (!allowed) {
@@ -157,15 +164,17 @@ export async function createNote(
     await client.query('BEGIN');
 
     const noteRes = await client.query(
-      `INSERT INTO notes (notebook_id, title, content, content_format, owner_id)
-       VALUES ($1, $2, $3, $4, $5)
-       RETURNING id, notebook_id, title, content, content_format, owner_id, is_trashed, created_at, updated_at`,
+      `INSERT INTO notes (notebook_id, title, content, content_format, owner_id, source_url, metadata)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       RETURNING id, notebook_id, title, content, content_format, owner_id, is_trashed, source_url as "sourceUrl", metadata, created_at, updated_at`,
       [
         params.notebookId,
         params.title.trim(),
         params.content || '',
         params.contentFormat || 'markdown',
         userId,
+        params.sourceUrl || null,
+        JSON.stringify(params.metadata || {}),
       ]
     );
     const note = noteRes.rows[0];
@@ -201,6 +210,7 @@ export async function getNoteById(userId: string, noteId: string) {
   const { rows } = await pool.query(
     `SELECT n.id, n.notebook_id as "notebookId", n.title, n.content, n.content_format as "contentFormat", n.owner_id as "ownerId", n.is_trashed as "isTrashed",
             n.is_pinned as "isPinned", n.is_favorite as "isFavorite",
+            n.source_url as "sourceUrl", n.metadata,
             n.created_at as "createdAt", n.updated_at as "updatedAt", u.display_name as "ownerName", nb.name as "notebookName",
             COALESCE(
               json_agg(
@@ -625,6 +635,8 @@ export async function listNotes(
       n.is_favorite as "isFavorite",
       n.created_at as "createdAt",
       n.updated_at as "updatedAt",
+      n.source_url as "sourceUrl",
+      n.metadata,
       (SELECT COUNT(*) FROM attachments na WHERE na.note_id = n.id)::int as "attachmentCount",
       (SELECT COUNT(*) FROM note_permissions np WHERE np.note_id = n.id)::int as "sharedUserCount",
       (n.owner_id = $1) as "isOwner",

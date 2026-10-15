@@ -1,4 +1,14 @@
-import { RoleItem, PermissionGroup, PermissionDefinition } from '../types';
+import {
+  RoleItem,
+  PermissionGroup,
+  PermissionDefinition,
+  OrgAiConfig,
+  UpdateOrgAiConfigInput,
+  TestAiConnectionInput,
+  TestAiConnectionResult,
+  ClipperImportInput,
+  ClipperImportResult,
+} from '../types';
 
 const API_BASE = '/api';
 
@@ -593,6 +603,27 @@ export const api = {
         updatedAt: string | null;
       }>(`/org/branding/logo${orgId ? `?orgId=${orgId}` : ''}`, {
         method: 'DELETE',
+      }),
+  },
+  aiConfig: {
+    get: (orgId?: string) =>
+      request<OrgAiConfig>(`/org/ai-config${orgId ? `?orgId=${orgId}` : ''}`),
+    update: (data: UpdateOrgAiConfigInput, orgId?: string) =>
+      request<OrgAiConfig>(`/org/ai-config${orgId ? `?orgId=${orgId}` : ''}`, {
+        method: 'PUT',
+        body: JSON.stringify(data),
+      }),
+    test: (data: TestAiConnectionInput, orgId?: string) =>
+      request<TestAiConnectionResult>(`/org/ai-config/test${orgId ? `?orgId=${orgId}` : ''}`, {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+  },
+  clipper: {
+    import: (data: ClipperImportInput) =>
+      request<ClipperImportResult>('/clipper/import', {
+        method: 'POST',
+        body: JSON.stringify(data),
       }),
   },
 };

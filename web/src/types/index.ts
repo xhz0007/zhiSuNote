@@ -65,6 +65,8 @@ export interface Note {
   canEdit?: boolean;
   isOwner?: boolean;
   sharedUserCount?: number;
+  sourceUrl?: string | null;
+  metadata?: Record<string, any>;
 }
 
 export interface NoteListItem {
@@ -86,6 +88,8 @@ export interface NoteListItem {
   currentUserRole?: 'owner' | 'editor' | 'viewer';
   sharedRole?: string;
   canEdit?: boolean;
+  sourceUrl?: string | null;
+  metadata?: Record<string, any>;
   createdAt: string;
   updatedAt: string;
   tags: Tag[];
@@ -167,6 +171,56 @@ export interface NoteVersion {
   creator_name?: string;
   creator_email?: string;
 }
+
+export interface OrgAiConfig {
+  providerType: 'local' | 'openai_compatible' | 'azure_openai';
+  baseUrl: string;
+  model: string;
+  enabled: boolean;
+  timeoutMs: number;
+  hasApiKey: boolean;
+  apiKeyMasked: string;
+  updatedAt: string | null;
+}
+
+export interface UpdateOrgAiConfigInput {
+  providerType: 'local' | 'openai_compatible' | 'azure_openai';
+  baseUrl: string;
+  apiKey?: string;
+  model: string;
+  enabled?: boolean;
+  timeoutMs?: number;
+}
+
+export interface TestAiConnectionInput {
+  providerType?: 'local' | 'openai_compatible' | 'azure_openai';
+  baseUrl?: string;
+  apiKey?: string;
+  model?: string;
+  timeoutMs?: number;
+}
+
+export interface TestAiConnectionResult {
+  success: boolean;
+  latencyMs?: number;
+  message?: string;
+  error?: string;
+}
+
+export interface ClipperImportInput {
+  url: string;
+  notebookId: string;
+  title?: string;
+  contentHtml?: string;
+  contentText?: string;
+}
+
+export interface ClipperImportResult {
+  note: Note;
+  importedUrl: string;
+  title: string;
+}
+
 
 
 

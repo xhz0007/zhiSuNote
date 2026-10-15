@@ -20,6 +20,8 @@ const stages = [
   { name: 'Stage I: 智能体接入规范 (Agent API, Context Pack & MCP Protocol)', file: 'scripts/verify_agent_api.js' },
   { name: 'Stage P: 权限可见性与协同体验 (RBAC Visibility & Collaboration Experience)', file: 'scripts/verify_rbac_visibility.js' },
   { name: 'Stage R: 企业级可配置角色与权限治理系统 (Custom Roles & Granular Permissions Governance)', file: 'scripts/verify_roles_and_permissions.js' },
+  { name: 'Stage M: 移动端单栏切换与响应式体验 (Mobile Browser Adaptability & Governance Safeguards)', file: 'scripts/verify_mobile_adaptability.js' },
+  { name: 'Stage AC: 企业大模型提供商配置与网页剪藏 MVP (AI Gateway Config & Web Clipper MVP)', file: 'scripts/verify_ai_and_clipper.js' },
 ];
 
 function printBanner(text, color = '\x1b[36m') {

@@ -21,6 +21,7 @@ import {
   AtSign,
   MessageSquare,
   Share2,
+  Globe,
 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { formatDate } from '../../lib/utils';
@@ -29,6 +30,7 @@ interface TopBarProps {
   onToggleSidebar: () => void;
   onNewNote: () => void;
   onOpenImport: () => void;
+  onOpenClipper?: () => void;
   onOpenSearch: () => void;
   onOpenSettings: () => void;
   onOpenAdminConsole?: () => void;
@@ -45,6 +47,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleSidebar,
   onNewNote,
   onOpenImport,
+  onOpenClipper,
   onOpenSearch,
   onOpenSettings,
   onOpenAdminConsole,
@@ -272,6 +275,19 @@ export const TopBar: React.FC<TopBarProps> = ({
         >
           导入
         </Button>
+
+        {onOpenClipper && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onOpenClipper}
+            icon={<Globe className="w-3.5 h-3.5 text-zinc-500" />}
+            className="hidden md:inline-flex text-xs text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            title="从链接剪藏网页生成笔记"
+          >
+            剪藏
+          </Button>
+        )}
 
         {/* Sole Primary Accent Button: New Note */}
         <Button

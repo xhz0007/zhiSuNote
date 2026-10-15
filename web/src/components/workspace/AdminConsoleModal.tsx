@@ -30,9 +30,15 @@ import {
   Plus,
   Check,
   Monitor,
+  Sparkles,
+  Cpu,
+  Server,
+  Key,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { Button } from '../common/Button';
-import { RoleItem, PermissionGroup, PermissionDefinition } from '../../types';
+import { RoleItem, PermissionGroup, PermissionDefinition, OrgAiConfig, TestAiConnectionResult } from '../../types';
 import { cn, formatDate } from '../../lib/utils';
 
 import { useBranding } from '../../context/BrandingContext';
@@ -43,7 +49,7 @@ interface AdminConsoleModalProps {
   onClose: () => void;
 }
 
-type TabType = 'members' | 'workspaces' | 'downloads' | 'system' | 'audit' | 'storage' | 'branding';
+type TabType = 'members' | 'ai' | 'workspaces' | 'downloads' | 'system' | 'audit' | 'storage' | 'branding';
 
 export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({ isOpen, onClose }) => {
   const { user } = useAuth();
@@ -125,6 +131,20 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({ isOpen, on
   const [inviteDisplayName, setInviteDisplayName] = useState('');
   const [inviting, setInviting] = useState(false);
 
+  // Model & AI Provider Configuration States
+  const [aiConfig, setAiConfig] = useState<OrgAiConfig | null>(null);
+  const [savingAiConfig, setSavingAiConfig] = useState(false);
+  const [testingAiConnection, setTestingAiConnection] = useState(false);
+  const [aiTestResult, setAiTestResult] = useState<TestAiConnectionResult | null>(null);
+
+  // Form fields
+  const [aiProviderType, setAiProviderType] = useState<'local' | 'openai_compatible' | 'azure_openai'>('local');
+  const [aiBaseUrl, setAiBaseUrl] = useState('http://localhost:11434/v1');
+  const [aiApiKey, setAiApiKey] = useState('');
+  const [aiModel, setAiModel] = useState('llama3.2');
+  const [aiEnabled, setAiEnabled] = useState(true);
+  const [aiTimeoutMs, setAiTimeoutMs] = useState(15000);
+  const [showApiKeyPlain, setShowApiKeyPlain] = useState(false);
 
   // Branding States
   const {
@@ -219,6 +239,52 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({ isOpen, on
     }
   };
 
+  const handleSaveAiConfig = async () => {
+    try {
+      setSavingAiConfig(true);
+      const res = await api.aiConfig.update({
+        providerType: aiProviderType,
+        baseUrl: aiBaseUrl.trim(),
+        model: aiModel.trim(),
+        enabled: aiEnabled,
+        timeoutMs: Number(aiTimeoutMs) || 15000,
+        apiKey: aiApiKey.trim() || undefined,
+      });
+      setAiConfig(res);
+      setAiApiKey(res.apiKeyMasked || '');
+      success('AI 模型提供商配置已保存并即时生效');
+    } catch (err: any) {
+      toastError(`保存模型配置失败: ${err.message}`);
+    } finally {
+      setSavingAiConfig(false);
+    }
+  };
+
+  const handleTestAiConnection = async () => {
+    try {
+      setTestingAiConnection(true);
+      setAiTestResult(null);
+      const res = await api.aiConfig.test({
+        providerType: aiProviderType,
+        baseUrl: aiBaseUrl.trim(),
+        model: aiModel.trim(),
+        timeoutMs: Number(aiTimeoutMs) || 10000,
+        apiKey: aiApiKey.trim() || undefined,
+      });
+      setAiTestResult(res);
+      if (res.success) {
+        success(res.message || '模型连接测试成功');
+      } else {
+        toastError(res.error || '模型连接测试失败');
+      }
+    } catch (err: any) {
+      setAiTestResult({ success: false, error: err.message });
+      toastError(`测试连接异常: ${err.message}`);
+    } finally {
+      setTestingAiConnection(false);
+    }
+  };
+
   useEffect(() => {
     if (isOpen) {
       loadTabData(activeTab);
@@ -299,6 +365,18 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({ isOpen, on
           setInputBrandName(data.brandName || '知序');
           setLogoPreviewUrl(data.brandLogoUrl);
           updateLocalBranding(data);
+        }
+      } else if (tab === 'ai') {
+        const data = await api.aiConfig.get();
+        if (data) {
+          setAiConfig(data);
+          setAiProviderType(data.providerType);
+          setAiBaseUrl(data.baseUrl);
+          setAiModel(data.model);
+          setAiEnabled(data.enabled);
+          setAiTimeoutMs(data.timeoutMs || 15000);
+          setAiApiKey(data.apiKeyMasked || '');
+          setAiTestResult(null);
         }
       }
     } catch (err: any) {
@@ -713,6 +791,18 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({ isOpen, on
             )}
           >
             <Users className="w-3.5 h-3.5" /> 角色与组织成员
+          </button>
+
+          <button
+            onClick={() => setActiveTab('ai')}
+            className={cn(
+              'py-3 text-xs font-semibold border-b-2 flex items-center gap-1.5 transition-colors whitespace-nowrap',
+              activeTab === 'ai'
+                ? 'border-brand-600 text-brand-600 dark:border-brand-400 dark:text-brand-400'
+                : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
+            )}
+          >
+            <Sparkles className="w-3.5 h-3.5" /> 模型与 AI
           </button>
 
           <button
@@ -1179,6 +1269,348 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({ isOpen, on
                   </div>
                 </div>
               )}
+            </div>
+          )}
+
+          {/* Tab AI: Models & LLM Provider Configuration */}
+          {!loading && activeTab === 'ai' && (
+            <div className="space-y-6">
+              {/* Header Description */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-zinc-100 dark:border-zinc-800 gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-brand-600 dark:text-brand-400" />
+                    企业大模型提供商配置 (Enterprise AI Gateway)
+                  </h3>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                    配置当前组织统一生效的 LLM 模型服务。支持本地私有化部署、标准 OpenAI 兼容服务及微软 Azure OpenAI。
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span
+                    className={cn(
+                      'text-[11px] px-2.5 py-1 rounded-full font-medium flex items-center gap-1',
+                      aiEnabled
+                        ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800'
+                        : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400'
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'w-1.5 h-1.5 rounded-full',
+                        aiEnabled ? 'bg-emerald-500' : 'bg-zinc-400'
+                      )}
+                    />
+                    {aiEnabled ? '企业自定义模型生效中' : '未开启（使用服务器兜底）'}
+                  </span>
+                </div>
+              </div>
+
+              {/* Privacy & Safety Explanations */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="p-3.5 rounded-xl border border-sky-100 dark:border-sky-950/60 bg-sky-50/50 dark:bg-sky-950/20 text-xs text-sky-800 dark:text-sky-300 space-y-1">
+                  <div className="font-semibold flex items-center gap-1.5">
+                    <Shield className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                    本地私有化模型 (Local AI)
+                  </div>
+                  <p className="text-[11px] text-sky-700/80 dark:text-sky-400/90 leading-relaxed">
+                    选择本地私有部署（如 Ollama / vLLM）时，所有知识推理与摘要请求均在组织内部网络闭环完成，零数据流出外网，满足绝密级数据保护要求。
+                  </p>
+                </div>
+
+                <div className="p-3.5 rounded-xl border border-indigo-100 dark:border-indigo-950/60 bg-indigo-50/50 dark:bg-indigo-950/20 text-xs text-indigo-800 dark:text-indigo-300 space-y-1">
+                  <div className="font-semibold flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                    云端大模型与密钥托管安全 (Cloud LLM & Key)
+                  </div>
+                  <p className="text-[11px] text-indigo-700/80 dark:text-indigo-400/90 leading-relaxed">
+                    API Key 在落盘时使用 AES-256-GCM 工业级硬件级加密存储，前端网络响应严格自动脱敏；云端调用受敏感词脱敏、审计与防泄露机制约束。
+                  </p>
+                </div>
+              </div>
+
+              {/* Main Configuration Card */}
+              <div className="p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-xs space-y-5">
+                {/* Provider Type Selection */}
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-2">
+                    大模型提供商协议 (Provider Protocol)
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAiProviderType('local');
+                        if (aiBaseUrl.includes('api.openai.com')) {
+                          setAiBaseUrl('http://localhost:11434/v1');
+                        }
+                      }}
+                      className={cn(
+                        'p-3 rounded-lg border text-left transition-all flex flex-col gap-1',
+                        aiProviderType === 'local'
+                          ? 'border-brand-600 bg-brand-50/30 dark:bg-brand-950/20 ring-1 ring-brand-500/20'
+                          : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/40'
+                      )}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-xs text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
+                          <Cpu className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400" />
+                          本地私有化 (Local)
+                        </span>
+                        {aiProviderType === 'local' && (
+                          <Check className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400" />
+                        )}
+                      </div>
+                      <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                        Ollama / vLLM / LocalAI (零外网流出)
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAiProviderType('openai_compatible');
+                        if (aiBaseUrl.includes('localhost:11434')) {
+                          setAiBaseUrl('https://api.openai.com/v1');
+                        }
+                      }}
+                      className={cn(
+                        'p-3 rounded-lg border text-left transition-all flex flex-col gap-1',
+                        aiProviderType === 'openai_compatible'
+                          ? 'border-brand-600 bg-brand-50/30 dark:bg-brand-950/20 ring-1 ring-brand-500/20'
+                          : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/40'
+                      )}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-xs text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
+                          <Server className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400" />
+                          OpenAI 兼容协议
+                        </span>
+                        {aiProviderType === 'openai_compatible' && (
+                          <Check className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400" />
+                        )}
+                      </div>
+                      <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                        OpenAI / DeepSeek / 通义千问 / 月之暗面等
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAiProviderType('azure_openai');
+                      }}
+                      className={cn(
+                        'p-3 rounded-lg border text-left transition-all flex flex-col gap-1',
+                        aiProviderType === 'azure_openai'
+                          ? 'border-brand-600 bg-brand-50/30 dark:bg-brand-950/20 ring-1 ring-brand-500/20'
+                          : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/40'
+                      )}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-xs text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
+                          <Building className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400" />
+                          微软 Azure OpenAI
+                        </span>
+                        {aiProviderType === 'azure_openai' && (
+                          <Check className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400" />
+                        )}
+                      </div>
+                      <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                        企业专有部署实例与区域合规保障
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Form Fields: Base URL & Model */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
+                      API 基础地址 (Base URL) <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder={
+                        aiProviderType === 'local'
+                          ? 'http://localhost:11434/v1'
+                          : aiProviderType === 'azure_openai'
+                          ? 'https://your-resource.openai.azure.com'
+                          : 'https://api.openai.com/v1'
+                      }
+                      value={aiBaseUrl}
+                      onChange={(e) => setAiBaseUrl(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 text-xs font-mono outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+                    />
+                    <p className="text-[11px] text-zinc-400 mt-1">
+                      必须以 <code>http://</code> 或 <code>https://</code> 开头
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
+                      模型标识 (Model Identifier) <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder={aiProviderType === 'local' ? 'llama3.2' : 'gpt-4o-mini'}
+                      value={aiModel}
+                      onChange={(e) => setAiModel(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 text-xs font-mono outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+                    />
+                    <p className="text-[11px] text-zinc-400 mt-1">
+                      输入部署在提供商处的模型名称或部署名 (Deployment Name)
+                    </p>
+                  </div>
+                </div>
+
+                {/* API Key Field */}
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5">
+                      <Key className="w-3.5 h-3.5 text-zinc-400" />
+                      API Key (访问凭证)
+                    </label>
+                    {aiConfig?.hasApiKey && (
+                      <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">
+                        ✓ 已受控加密存储 (AES-256-GCM)
+                      </span>
+                    )}
+                  </div>
+                  <div className="relative">
+                    <input
+                      type={showApiKeyPlain ? 'text' : 'password'}
+                      placeholder={
+                        aiConfig?.hasApiKey
+                          ? aiConfig.apiKeyMasked || '••••••••••••••••••••••••'
+                          : '本地私有化通常无需 Key；云端提供商请输入 API Key (如 sk-...)'
+                      }
+                      value={aiApiKey}
+                      onChange={(e) => setAiApiKey(e.target.value)}
+                      className="w-full pl-3 pr-10 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 text-xs font-mono outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowApiKeyPlain(!showApiKeyPlain)}
+                      className="absolute right-2.5 top-2 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
+                      title={showApiKeyPlain ? '隐藏明文' : '显示明文'}
+                    >
+                      {showApiKeyPlain ? (
+                        <EyeOff className="w-4 h-4" />
+                      ) : (
+                        <Eye className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-zinc-400 mt-1">
+                    如需保持已配置密钥不变，请留空或保持脱敏符号；输入新字符串将覆盖更新。
+                  </p>
+                </div>
+
+                {/* Timeout & Enabled Switch */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-zinc-100 dark:border-zinc-800 items-center">
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
+                      单次推理超时阈值 (毫秒)
+                    </label>
+                    <input
+                      type="number"
+                      min={1000}
+                      max={120000}
+                      step={1000}
+                      value={aiTimeoutMs}
+                      onChange={(e) => setAiTimeoutMs(Number(e.target.value))}
+                      className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 text-xs font-mono outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+                    />
+                    <p className="text-[11px] text-zinc-400 mt-1">
+                      建议设置在 10000 ~ 30000ms 之间，避免长耗时阻塞界面交互
+                    </p>
+                  </div>
+
+                  <div className="flex items-center justify-between p-3 rounded-lg border border-zinc-200 dark:border-zinc-700/60 bg-zinc-50 dark:bg-zinc-800/40">
+                    <div>
+                      <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200 block">
+                        启用组织级模型配置
+                      </span>
+                      <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                        开启后当前组织所有笔记摘要、问答等均走此配置
+                      </span>
+                    </div>
+                    <label className="relative inline-flex items-center cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={aiEnabled}
+                        onChange={(e) => setAiEnabled(e.target.checked)}
+                        className="sr-only peer"
+                      />
+                      <div className="w-10 h-5 bg-zinc-300 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-brand-600"></div>
+                    </label>
+                  </div>
+                </div>
+
+                {/* Test Result Feedback Box */}
+                {aiTestResult && (
+                  <div
+                    className={cn(
+                      'p-3.5 rounded-lg border text-xs leading-relaxed flex items-start gap-2.5 transition-all',
+                      aiTestResult.success
+                        ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+                        : 'bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-800 text-red-800 dark:text-red-300'
+                    )}
+                  >
+                    {aiTestResult.success ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                    ) : (
+                      <XCircle className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+                    )}
+                    <div className="space-y-0.5">
+                      <div className="font-semibold">
+                        {aiTestResult.success ? '模型通信探测成功' : '模型通信探测失败'}
+                      </div>
+                      <div>{aiTestResult.success ? aiTestResult.message : aiTestResult.error}</div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Bottom Actions */}
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-zinc-100 dark:border-zinc-800">
+                  <div className="text-[11px] text-zinc-400">
+                    {aiConfig?.updatedAt ? (
+                      <span>最近更新于: {formatDate(aiConfig.updatedAt)}</span>
+                    ) : (
+                      <span>尚未保存过自定义组织模型</span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2.5 w-full sm:w-auto justify-end">
+                    <button
+                      type="button"
+                      onClick={handleTestAiConnection}
+                      disabled={testingAiConnection || !aiBaseUrl.trim() || !aiModel.trim()}
+                      className="px-3.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 text-xs font-medium transition-colors disabled:opacity-40 flex items-center gap-1.5"
+                    >
+                      {testingAiConnection ? (
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Activity className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400" />
+                      )}
+                      <span>{testingAiConnection ? '正在探测连通性...' : '测试模型连接'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleSaveAiConfig}
+                      disabled={savingAiConfig || !aiBaseUrl.trim() || !aiModel.trim()}
+                      className="px-4 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white font-medium text-xs shadow-xs disabled:opacity-40 transition-colors flex items-center gap-1.5"
+                    >
+                      {savingAiConfig && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+                      <span>{savingAiConfig ? '正在保存...' : '保存配置'}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
           )}
 

@@ -3,6 +3,7 @@ import { canAccessNote } from '../../middleware/permission';
 import { sanitizePrompt } from './sanitizer';
 import { checkRateLimit, withTimeout } from './guard';
 import { getAiProvider } from './providers';
+import { getEffectiveOrgAiRuntimeConfig } from './ai-config.service';
 
 export class ForbiddenError extends Error {
   constructor(message = 'Access denied: insufficient permissions to access this note') {
@@ -70,9 +71,13 @@ export async function summarizeNote(
     throw new ForbiddenError('You do not have permission to access or summarize this note.');
   }
 
-  // 2. Fetch Note Content from DB (Database is never exposed to model directly)
+  // 2. Fetch Note Content & Organization Context
   const { rows } = await pool.query(
-    'SELECT id, title, content FROM notes WHERE id = $1',
+    `SELECT n.id, n.title, n.content, w.org_id
+     FROM notes n
+     JOIN notebooks nb ON n.notebook_id = nb.id
+     JOIN workspaces w ON nb.workspace_id = w.id
+     WHERE n.id = $1`,
     [noteId]
   );
   if (rows.length === 0) {
@@ -80,18 +85,21 @@ export async function summarizeNote(
   }
   const note = rows[0];
 
-  // 3. Rate Limit Guard
+  // 3. Resolve Organization Effective AI Runtime Config (Requirement A.4)
+  const runtimeConfig = await getEffectiveOrgAiRuntimeConfig(note.org_id);
+
+  // 4. Rate Limit Guard
   checkRateLimit(userId);
 
-  // 4. Data Sanitization Pipeline (Mask PII, tokens, passwords, keys)
+  // 5. Data Sanitization Pipeline (Mask PII, tokens, passwords, keys)
   const rawPrompt = `Title: ${note.title}\n\nContent:\n${note.content}`;
   const { sanitizedText, redactionCount } = sanitizePrompt(rawPrompt);
 
-  const provider = getAiProvider(options?.provider);
+  const provider = getAiProvider(options?.provider, runtimeConfig);
   const startTime = Date.now();
 
   try {
-    // 5. Execute with Timeout Guard
+    // 6. Execute with Timeout Guard
     const aiRes = await withTimeout((signal) =>
       provider.generate(
         {
@@ -99,8 +107,10 @@ export async function summarizeNote(
           systemPrompt: 'You are an enterprise knowledge base assistant. Summarize notes clearly and factually.',
           signal,
         },
-        options?.model
-      )
+        options?.model || runtimeConfig.model,
+        runtimeConfig
+      ),
+      runtimeConfig.timeoutMs
     );
 
     // 6. Record Audit Log & Cost
@@ -167,9 +177,13 @@ export async function askNote(
     throw new ForbiddenError('You do not have permission to ask questions about this note.');
   }
 
-  // 2. Fetch Note Content
+  // 2. Fetch Note Content & Organization Context
   const { rows } = await pool.query(
-    'SELECT id, title, content FROM notes WHERE id = $1',
+    `SELECT n.id, n.title, n.content, w.org_id
+     FROM notes n
+     JOIN notebooks nb ON n.notebook_id = nb.id
+     JOIN workspaces w ON nb.workspace_id = w.id
+     WHERE n.id = $1`,
     [noteId]
   );
   if (rows.length === 0) {
@@ -177,17 +191,20 @@ export async function askNote(
   }
   const note = rows[0];
 
-  // 3. Rate Limit Guard
+  // 3. Resolve Organization Effective AI Runtime Config (Requirement A.4)
+  const runtimeConfig = await getEffectiveOrgAiRuntimeConfig(note.org_id);
+
+  // 4. Rate Limit Guard
   checkRateLimit(userId);
 
-  // 4. Data Sanitization Pipeline (Both Note and User Question)
+  // 5. Data Sanitization Pipeline (Both Note and User Question)
   const sanitizedDoc = sanitizePrompt(`Title: ${note.title}\n\nContent:\n${note.content}`);
   const sanitizedQuestion = sanitizePrompt(question);
   const totalRedactions = sanitizedDoc.redactionCount + sanitizedQuestion.redactionCount;
 
   const prompt = `Document:\n${sanitizedDoc.sanitizedText}\n\nQuestion:\n${sanitizedQuestion.sanitizedText}\n\nPlease answer the question based strictly on the document provided above.`;
 
-  const provider = getAiProvider(options?.provider);
+  const provider = getAiProvider(options?.provider, runtimeConfig);
   const startTime = Date.now();
 
   try {
@@ -198,8 +215,10 @@ export async function askNote(
           systemPrompt: 'You are an enterprise knowledge base assistant. Answer questions accurately based on context.',
           signal,
         },
-        options?.model
-      )
+        options?.model || runtimeConfig.model,
+        runtimeConfig
+      ),
+      runtimeConfig.timeoutMs
     );
 
     await recordAiAuditLog({

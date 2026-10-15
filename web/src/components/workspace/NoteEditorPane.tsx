@@ -47,6 +47,7 @@ import {
   MoreHorizontal,
   MessageSquare,
   Shield,
+  Globe,
 } from 'lucide-react';
 import { cn, formatDate } from '../../lib/utils';
 import { useAuth } from '../../context/AuthContext';
@@ -1173,6 +1174,23 @@ export const NoteEditorPane: React.FC<NoteEditorPaneProps> = ({
                 </span>
               )}
             </div>
+
+            {note.sourceUrl && (
+              <>
+                <span>•</span>
+                <a
+                  href={note.sourceUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] text-brand-600 dark:text-brand-400 hover:underline max-w-[180px] sm:max-w-[280px] truncate"
+                  title={`网页剪藏来源: ${note.sourceUrl}`}
+                >
+                  <Globe className="w-3 h-3 shrink-0" />
+                  <span className="truncate">来源: {note.sourceUrl}</span>
+                </a>
+              </>
+            )}
+
             <span>•</span>
 
             {/* Tag Pills with Delete x */}
