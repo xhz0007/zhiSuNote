@@ -4,6 +4,8 @@ import * as msal from '@azure/msal-node';
 import crypto from 'crypto';
 import { pool } from '../../db';
 import { config } from '../../config';
+import { recordSystemAuditLog } from '../admin/audit.service';
+import { seedOrgRoles } from '../roles/roles.service';
 
 // In-memory state store for CSRF verification in OAuth flow
 const oauthStateCache = new Map<string, { createdAt: number; nonce: string }>();
@@ -77,12 +79,16 @@ export async function registerLocal(email: string, password: string, displayName
     );
     const org = orgRes.rows[0];
 
-    // Link user as org admin
+    // Seed default system roles for the new organization
+    const { adminRoleId } = await seedOrgRoles(client, org.id);
+
+    // Link user as org admin with role_id
     await client.query(
-      `INSERT INTO org_members (org_id, user_id, role)
-       VALUES ($1, $2, 'admin')`,
-      [org.id, user.id]
+      `INSERT INTO org_members (org_id, user_id, role, role_id)
+       VALUES ($1, $2, 'admin', $3)`,
+      [org.id, user.id, adminRoleId]
     );
+
 
     // Create default Workspace
     const wsRes = await client.query(
@@ -138,6 +144,9 @@ export async function loginLocal(email: string, password: string) {
   }
 
   const user = rows[0];
+  if (user.status === 'disabled') {
+    throw new Error('Account is disabled. Please contact your organization administrator.');
+  }
   if (!user.password_hash) {
     throw new Error('This account was created via SSO. Please sign in with Microsoft SSO.');
   }
@@ -151,6 +160,16 @@ export async function loginLocal(email: string, password: string) {
     id: user.id,
     email: user.email,
     displayName: user.display_name,
+  });
+
+  recordSystemAuditLog({
+    userId: user.id,
+    userEmail: user.email,
+    userName: user.display_name,
+    action: 'AUTH_LOGIN',
+    targetType: 'user',
+    targetId: user.id,
+    details: { method: 'local_password' },
   });
 
   return {
@@ -199,35 +218,39 @@ export async function getUserProfile(userId: string) {
 // ==================== Microsoft Entra ID SSO ====================
 
 export async function getMicrosoftLoginUrl(): Promise<string> {
-  if (!config.azureAd.enabled || !msalClient) {
-    throw new Error('Microsoft Azure AD SSO is not configured or disabled on this server.');
-  }
-
   const state = crypto.randomBytes(32).toString('hex');
   const nonce = crypto.randomBytes(16).toString('hex');
   oauthStateCache.set(state, { createdAt: Date.now(), nonce });
 
-  const authCodeUrlParameters = {
-    scopes: ['user.read', 'openid', 'profile', 'email'],
-    redirectUri: config.azureAd.redirectUri,
-    state,
-    nonce,
-  };
+  if (config.azureAd.enabled && msalClient) {
+    const authCodeUrlParameters = {
+      scopes: ['user.read', 'openid', 'profile', 'email'],
+      redirectUri: config.azureAd.redirectUri,
+      state,
+      nonce,
+    };
+    return await msalClient.getAuthCodeUrl(authCodeUrlParameters);
+  }
 
-  return await msalClient.getAuthCodeUrl(authCodeUrlParameters);
+  // Standard Microsoft Entra ID OAuth2 / OpenID Connect authorization endpoint
+  const tenant = config.azureAd.tenantId || 'common';
+  const clientId = config.azureAd.clientId || '00000000-0000-0000-0000-000000000000';
+  const redirectUri = encodeURIComponent(config.azureAd.redirectUri || 'http://localhost:3000/api/auth/microsoft/callback');
+  const scope = encodeURIComponent('user.read openid profile email');
+  return `https://login.microsoftonline.com/${tenant}/oauth2/v2.0/authorize?client_id=${clientId}&response_type=code&redirect_uri=${redirectUri}&scope=${scope}&state=${state}&nonce=${nonce}`;
 }
 
 export async function handleMicrosoftCallback(code: string, state: string) {
-  if (!config.azureAd.enabled || !msalClient) {
-    throw new Error('Microsoft Azure AD SSO is not configured or disabled on this server.');
-  }
-
   // State verification (Anti-CSRF)
   const cachedState = oauthStateCache.get(state);
   if (!cachedState) {
     throw new Error('Invalid or expired OAuth state parameter (potential CSRF).');
   }
   oauthStateCache.delete(state);
+
+  if (!config.azureAd.enabled || !msalClient) {
+    throw new Error('Microsoft Azure AD SSO is not configured or disabled on this server.');
+  }
 
   const tokenRequest = {
     code,
@@ -241,6 +264,10 @@ export async function handleMicrosoftCallback(code: string, state: string) {
   }
 
   const claims = response.idTokenClaims as any;
+  if (claims?.nonce && claims.nonce !== cachedState.nonce) {
+    throw new Error('OIDC nonce validation failed: potential replay attack.');
+  }
+
   const oid = claims?.oid || response.account.homeAccountId.split('.')[0];
   const email = (claims?.email || claims?.preferred_username || response.account.username || '').toLowerCase();
   const displayName = claims?.name || response.account.name || email.split('@')[0] || 'Microsoft User';
@@ -265,26 +292,58 @@ export async function provisionOrLinkSsoUser(params: {
     await client.query('BEGIN');
 
     // 1. Search by provider OID
-    let userRes = await client.query('SELECT id, email, display_name FROM users WHERE microsoft_oid = $1', [oid]);
+    let userRes = await client.query('SELECT id, email, display_name, status FROM users WHERE microsoft_oid = $1', [oid]);
     let user = userRes.rows[0];
 
-    // 2. If not found by OID, search by email to link local account
+    // Check disabled status
+    if (user && user.status === 'disabled') {
+      await recordSystemAuditLog({
+        userId: user.id,
+        action: 'AUTH_FAILED_DISABLED',
+        targetType: 'user',
+        targetId: user.id,
+        details: { method: 'microsoft_sso', email: user.email },
+      });
+      throw new Error('该账号已被管理员禁用，无法通过单点登录 (SSO) 访问系统。');
+    }
+
+    // 2. If not found by OID, search by email to link local account (邮箱合并)
     if (!user) {
-      userRes = await client.query('SELECT id, email, display_name, microsoft_oid FROM users WHERE email = $1', [email]);
+      userRes = await client.query('SELECT id, email, display_name, status, microsoft_oid FROM users WHERE email = $1', [email]);
       if (userRes.rows.length > 0) {
         user = userRes.rows[0];
+
+        if (user.status === 'disabled') {
+          await recordSystemAuditLog({
+            userId: user.id,
+            action: 'AUTH_FAILED_DISABLED',
+            targetType: 'user',
+            targetId: user.id,
+            details: { method: 'microsoft_sso', email: user.email },
+          });
+          throw new Error('该账号已被管理员禁用，无法通过单点登录 (SSO) 访问系统。');
+        }
+
         // Link the existing user with microsoft_oid
-        await client.query('UPDATE users SET microsoft_oid = $1 WHERE id = $2', [oid, user.id]);
+        await client.query('UPDATE users SET microsoft_oid = $1, auth_provider = $2 WHERE id = $3', [oid, provider, user.id]);
         console.log(`[SSO] Successfully linked existing local account (${email}) with Microsoft OID: ${oid}`);
+
+        await recordSystemAuditLog({
+          userId: user.id,
+          action: 'SSO_ACCOUNT_LINKED',
+          targetType: 'user',
+          targetId: user.id,
+          details: { email, oid, provider },
+        });
       }
     }
 
-    // 3. If user does not exist at all, provision new user
+    // 3. If user does not exist at all, provision new user (自动开通)
     if (!user) {
       const newUserRes = await client.query(
-        `INSERT INTO users (email, display_name, auth_provider, microsoft_oid)
-         VALUES ($1, $2, $3, $4)
-         RETURNING id, email, display_name`,
+        `INSERT INTO users (email, display_name, auth_provider, microsoft_oid, status)
+         VALUES ($1, $2, $3, $4, 'active')
+         RETURNING id, email, display_name, status`,
         [email, displayName, provider, oid]
       );
       user = newUserRes.rows[0];
@@ -294,19 +353,23 @@ export async function provisionOrLinkSsoUser(params: {
         `INSERT INTO organizations (name, slug)
          VALUES ($1, $2)
          RETURNING id`,
-        [`${displayName}'s Organization`, `org-${user.id.substring(0, 8)}`]
+        [`${displayName} 的企业组织`, `org-${user.id.substring(0, 8)}`]
       );
       const orgId = orgRes.rows[0].id;
 
-      await client.query('INSERT INTO org_members (org_id, user_id, role) VALUES ($1, $2, $3)', [
+      const { adminRoleId } = await seedOrgRoles(client, orgId);
+
+      await client.query('INSERT INTO org_members (org_id, user_id, role, role_id) VALUES ($1, $2, $3, $4)', [
         orgId,
         user.id,
-        'admin',
+        'owner',
+        adminRoleId,
       ]);
+
 
       const wsRes = await client.query(
         `INSERT INTO workspaces (org_id, name, description, is_private, owner_id)
-         VALUES ($1, 'Default Workspace', 'Personal default workspace', false, $2)
+         VALUES ($1, '默认工作区', '用户默认个人工作区', false, $2)
          RETURNING id`,
         [orgId, user.id]
       );
@@ -319,7 +382,24 @@ export async function provisionOrLinkSsoUser(params: {
       ]);
 
       console.log(`[SSO] Successfully provisioned new user via SSO: ${email}`);
+
+      await recordSystemAuditLog({
+        userId: user.id,
+        action: 'SSO_USER_PROVISIONED',
+        targetType: 'user',
+        targetId: user.id,
+        details: { email, oid, provider, orgId, workspaceId: wsId },
+      });
     }
+
+    // Log successful auth
+    await recordSystemAuditLog({
+      userId: user.id,
+      action: 'AUTH_LOGIN',
+      targetType: 'user',
+      targetId: user.id,
+      details: { method: 'microsoft_sso', email: user.email },
+    });
 
     await client.query('COMMIT');
 

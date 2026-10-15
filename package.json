@@ -1,0 +1,29 @@
+{
+  "name": "zhisu",
+  "version": "1.0.0",
+  "description": "知序 (Zhisu) - 企业级现代知识库与研发设计文档系统",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "zhisu": "./bin/zhisu.js",
+    "zhisu-mcp": "./bin/zhisu-mcp.js"
+  },
+  "scripts": {
+    "start": "docker compose up -d",
+    "stop": "docker compose down",
+    "mcp": "node bin/zhisu.js mcp",
+    "test:mcp": "node scripts/test_mcp_stdio.js",
+    "test:agent": "node scripts/verify_agent_api.js",
+    "test:all": "node scripts/verify_e2e_full.js"
+  },
+  "keywords": [
+    "zhisu",
+    "knowledge-base",
+    "mcp",
+    "model-context-protocol",
+    "claude-code",
+    "codex",
+    "markdown",
+    "enterprise"
+  ]
+}

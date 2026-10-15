@@ -75,21 +75,43 @@ import { attachmentRouter, noteAttachmentRouter } from './modules/attachments/at
 import { tagRouter, noteTagRouter } from './modules/tags/tags.routes';
 import { enexRouter } from './modules/enex/enex.routes';
 import { aiRouter } from './modules/ai/ai.routes';
+import { templatesRouter } from './modules/templates/templates.routes';
+import { adminRouter } from './modules/admin/admin.routes';
+import { workspacesRouter } from './modules/workspaces/workspaces.routes';
+import { notificationsRouter } from './modules/collaboration/collaboration.routes';
+
+import { brandingRouter } from './modules/branding/branding.routes';
+import { agentRouter } from './modules/agent/agent.routes';
+import { rolesRouter } from './modules/roles/roles.routes';
 
 // Authentication Routes
 app.use('/api/auth', authRouter);
 
+// Workspaces Routes
+app.use('/api/workspaces', workspacesRouter);
+
+// Notifications Routes
+app.use('/api/notifications', notificationsRouter);
+
 // Notebook & Note Routes
 app.use('/api/notebooks', notebookRouter);
+app.use('/api/notes', noteRouter);
 app.use('/api/notes/:noteId/attachments', noteAttachmentRouter);
 app.use('/api/notes/:noteId/tags', noteTagRouter);
-app.use('/api/notes', noteRouter);
 
-// Tags, Attachments, Import & AI Routes
+// Tags, Attachments, Import, AI, Templates & Admin Routes
 app.use('/api/tags', tagRouter);
 app.use('/api/attachments', attachmentRouter);
 app.use('/api/import', enexRouter);
 app.use('/api/ai', aiRouter);
+app.use('/api/templates', templatesRouter);
+app.use('/api/admin', adminRouter);
+app.use('/api/org/branding', brandingRouter);
+app.use('/api/org', rolesRouter);
+
+
+// Agent v1 API (Read-only knowledge base access for Coding Agents)
+app.use('/api/agent/v1', agentRouter);
 
 // Serve frontend static build if present
 const publicDir = path.join(__dirname, '../public');

@@ -22,6 +22,8 @@ export interface Notebook {
   description?: string;
   parentId?: string;
   noteCount?: number;
+  isPinned?: boolean;
+  isFavorite?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -53,10 +55,16 @@ export interface Note {
   ownerId: string;
   ownerName?: string;
   isTrashed: boolean;
+  isPinned?: boolean;
+  isFavorite?: boolean;
   createdAt: string;
   updatedAt: string;
   tags?: Tag[];
   attachments?: Attachment[];
+  currentUserRole?: 'owner' | 'editor' | 'viewer';
+  canEdit?: boolean;
+  isOwner?: boolean;
+  sharedUserCount?: number;
 }
 
 export interface NoteListItem {
@@ -69,9 +77,32 @@ export interface NoteListItem {
   ownerId: string;
   ownerName: string;
   isTrashed: boolean;
+  isPinned?: boolean;
+  isFavorite?: boolean;
+  attachmentCount?: number;
+  hasAttachment?: boolean;
+  sharedUserCount?: number;
+  isOwner?: boolean;
+  currentUserRole?: 'owner' | 'editor' | 'viewer';
+  sharedRole?: string;
+  canEdit?: boolean;
   createdAt: string;
   updatedAt: string;
   tags: Tag[];
+}
+
+export interface Template {
+  id: string;
+  title: string;
+  content: string;
+  contentFormat?: string;
+  category: string;
+  description?: string;
+  icon?: string;
+  ownerId?: string | null;
+  isSystem: boolean;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface NoteListResponse {
@@ -80,3 +111,62 @@ export interface NoteListResponse {
   limit: number;
   offset: number;
 }
+
+export interface PermissionDefinition {
+  key: string;
+  name: string;
+  description: string;
+  category: string;
+  categoryName: string;
+}
+
+export interface PermissionGroup {
+  id: string;
+  name: string;
+  description: string;
+  permissions: PermissionDefinition[];
+}
+
+export interface RoleItem {
+  id: string;
+  orgId: string;
+  name: string;
+  description: string;
+  isSystem: boolean;
+  memberCount: number;
+  permissions: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OrgMember {
+  id: string;
+  email: string;
+  displayName: string;
+  status: 'active' | 'disabled';
+  orgRole: string;
+  roleId?: string | null;
+  roleName?: string;
+  roleIsSystem?: boolean;
+  roleDescription?: string;
+  joinedAt: string;
+  orgId: string;
+  orgName: string;
+  deptId?: string;
+  deptName?: string;
+}
+
+export interface NoteVersion {
+  id: string;
+  note_id: string;
+  version_number: number;
+  title: string;
+  content?: string;
+  created_by: string;
+  created_at: string;
+  creator_name?: string;
+  creator_email?: string;
+}
+
+
+

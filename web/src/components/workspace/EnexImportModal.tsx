@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Notebook } from '../../types';
 import { api } from '../../lib/api';
 import { Button } from '../common/Button';
-import { UploadCloud, CheckCircle2, AlertCircle, X, FileText } from 'lucide-react';
+import { UploadCloud, CheckCircle2, AlertCircle, X, FileText, Download } from 'lucide-react';
 
 interface EnexImportModalProps {
   isOpen: boolean;
@@ -56,6 +56,16 @@ export const EnexImportModal: React.FC<EnexImportModalProps> = ({
       setError(err.message || '导入遇到错误');
     } finally {
       setIsUploading(false);
+    }
+  };
+
+  const handleDownloadReport = async () => {
+    if (!report) return;
+    const targetNb = notebooks.find((nb) => nb.id === selectedNotebookId);
+    try {
+      await api.import.downloadReport(report, targetNb?.name);
+    } catch (err: any) {
+      alert(`下载对账报告失败: ${err.message}`);
     }
   };
 
@@ -204,9 +214,20 @@ export const EnexImportModal: React.FC<EnexImportModalProps> = ({
               </Button>
             </>
           ) : (
-            <Button variant="primary" size="sm" onClick={onClose}>
-              完成并查看笔记
-            </Button>
+            <>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={handleDownloadReport}
+                className="flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>下载对账报告 (.md)</span>
+              </Button>
+              <Button variant="primary" size="sm" onClick={onClose}>
+                完成并查看笔记
+              </Button>
+            </>
           )}
         </div>
       </div>

@@ -20,6 +20,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     async function loadUser() {
+      // Support SSO callback token in URL query
+      const urlParams = new URLSearchParams(window.location.search);
+      const urlToken = urlParams.get('token');
+      if (urlToken) {
+        setToken(urlToken);
+        setTokenState(urlToken);
+        window.history.replaceState({}, document.title, window.location.pathname);
+      }
+
       const storedToken = getToken();
       if (!storedToken) {
         setIsLoading(false);

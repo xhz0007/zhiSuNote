@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
+import { ZhisuLogo } from '../components/common/ZhisuLogo';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { Button } from '../components/common/Button';
 import { Input } from '../components/common/Input';
-import { BookOpen, ShieldCheck, Cpu, ArrowRightLeft, Sparkles } from 'lucide-react';
+import { ShieldCheck, Cpu, ArrowRightLeft, Sparkles } from 'lucide-react';
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
@@ -45,13 +46,7 @@ export const LoginPage: React.FC = () => {
       <div className="hidden lg:flex lg:w-5/12 bg-gradient-to-br from-brand-950 via-slate-900 to-zinc-950 p-12 flex-col justify-between text-white relative overflow-hidden">
         <div className="relative z-10">
           <div className="flex items-center gap-3 mb-10">
-            <div className="w-10 h-10 rounded-xl bg-brand-600 flex items-center justify-center shadow-lg shadow-brand-500/30">
-              <BookOpen className="w-6 h-6 text-white" />
-            </div>
-            <div>
-              <h1 className="text-xl font-bold tracking-tight">Antigravity Notes</h1>
-              <p className="text-xs text-brand-300">Enterprise Knowledge Base</p>
-            </div>
+            <ZhisuLogo variant="full" size="lg" forceDark subtitle="ZHISU" />
           </div>
 
           <div className="space-y-4 max-w-md">
@@ -108,6 +103,9 @@ export const LoginPage: React.FC = () => {
       {/* Login Form Section */}
       <div className="flex-1 flex items-center justify-center p-6 sm:p-12">
         <div className="w-full max-w-md space-y-6">
+          <div className="lg:hidden mb-6 flex justify-center">
+            <ZhisuLogo variant="full" size="md" subtitle="ZHISU" />
+          </div>
           <div className="text-center sm:text-left">
             <h2 className="text-2xl font-bold tracking-tight">
               {isRegister ? '创建企业新成员账号' : '登录知识库'}

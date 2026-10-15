@@ -237,3 +237,24 @@ export async function importEnex(
 
   return report;
 }
+
+export function generateEnexReconciliationMarkdown(report: EnexImportReport, notebookName?: string): string {
+  const ts = new Date().toISOString();
+  const failures = report.failures || [];
+  return `# ENEX 导入对账审计报告
+- 报告生成时间: ${ts}
+- 目标笔记本: ${notebookName || '默认笔记本'}
+- 总笔记数: ${report.totalNotes ?? 0}
+- 成功导入笔记: ${report.importedNotes ?? 0}
+- 失败笔记: ${report.failedNotes ?? 0}
+- 导入附件/资源数: ${report.attachmentsImported ?? 0}
+- 导入成功率: ${(report.totalNotes || 0) > 0 ? (((report.importedNotes || 0) / report.totalNotes) * 100).toFixed(1) : '100'}%
+
+## 导入审计明细
+${
+  failures.length === 0
+    ? '- [OK] 全部笔记及关联附件对账通过，无数据丢失或冲突。'
+    : failures.map((f, i) => `${i + 1}. [FAIL] 《${f.title}》: ${f.reason}`).join('\n')
+}
+`;
+}

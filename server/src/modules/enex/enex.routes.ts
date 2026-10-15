@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import multer from 'multer';
 import { requireAuth } from '../../middleware/auth';
-import { importEnexController } from './enex.controller';
+import { importEnexController, downloadEnexReportController } from './enex.controller';
 
 const router = Router();
 
@@ -14,6 +14,9 @@ const upload = multer({
 });
 
 router.post('/enex', requireAuth, upload.single('file'), importEnexController);
+router.post('/report/download', requireAuth, downloadEnexReportController);
+router.post('/enex/report/download', requireAuth, downloadEnexReportController);
 router.post('/', requireAuth, upload.single('file'), importEnexController);
 
 export const enexRouter = router;
+

@@ -20,6 +20,7 @@ export const attachmentRouter = Router();
 
 // Attachment routes
 attachmentRouter.get('/:id', requireAuth, downloadAttachment);
+attachmentRouter.get('/:id/download', requireAuth, downloadAttachment);
 attachmentRouter.delete('/:id', requireAuth, deleteAttachment);
 
 // Note-scoped attachment routes (can be mounted on /api/notes or standalone)

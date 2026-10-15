@@ -14,6 +14,7 @@ export const TrashModal: React.FC<TrashModalProps> = ({ isOpen, onClose, onResto
   const [trashedNotes, setTrashedNotes] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [actionId, setActionId] = useState<string | null>(null);
+  const [isEmptying, setIsEmptying] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -58,6 +59,23 @@ export const TrashModal: React.FC<TrashModalProps> = ({ isOpen, onClose, onResto
       alert(`彻底删除失败: ${err.message}`);
     } finally {
       setActionId(null);
+    }
+  };
+
+  const handleEmptyTrash = async () => {
+    if (trashedNotes.length === 0) return;
+    if (!confirm(`警告：确定彻底清空回收站中全部 ${trashedNotes.length} 篇笔记吗？\n所有关联附件和历史版本将被永久抹除，此操作无法撤销！`)) {
+      return;
+    }
+    setIsEmptying(true);
+    try {
+      await api.notes.emptyTrash();
+      setTrashedNotes([]);
+      onRestoreSuccess();
+    } catch (err: any) {
+      alert(`清空回收站失败: ${err.message}`);
+    } finally {
+      setIsEmptying(false);
     }
   };
 
@@ -126,7 +144,20 @@ export const TrashModal: React.FC<TrashModalProps> = ({ isOpen, onClose, onResto
           )}
         </div>
 
-        <div className="h-12 px-5 border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 flex items-center justify-end">
+        <div className="h-12 px-5 border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 flex items-center justify-between">
+          <div>
+            {trashedNotes.length > 0 && (
+              <Button
+                variant="danger"
+                size="sm"
+                onClick={handleEmptyTrash}
+                isLoading={isEmptying}
+                icon={<Trash2 className="w-3 h-3" />}
+              >
+                清空回收站
+              </Button>
+            )}
+          </div>
           <Button variant="secondary" size="sm" onClick={onClose}>
             关闭
           </Button>

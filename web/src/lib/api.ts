@@ -1,3 +1,5 @@
+import { RoleItem, PermissionGroup, PermissionDefinition } from '../types';
+
 const API_BASE = '/api';
 
 export class ApiError extends Error {
@@ -60,6 +62,15 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     } catch {
       // ignore json parse error
     }
+
+    if (response.status === 401 && !errData?.error && !errData?.message) {
+      errorMsg = '登录会话已过期，请重新登录 (401 Unauthorized)';
+    } else if (response.status === 403 && !errData?.error && !errData?.message) {
+      errorMsg = '无权访问该资源或执行此操作 (403 Forbidden)';
+    } else if (response.status >= 500 && !errData?.error && !errData?.message) {
+      errorMsg = '服务器内部错误，请稍后重试 (500 Internal Server Error)';
+    }
+
     throw new ApiError(response.status, errorMsg, errData);
   }
 
@@ -69,6 +80,34 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
   }
 
   return response.json();
+}
+
+export async function downloadFileWithAuth(url: string, filename: string, options: RequestInit = {}) {
+  const token = localStorage.getItem('token');
+  const headers = new Headers(options.headers || {});
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+  const res = await fetch(url, { ...options, headers });
+  if (!res.ok) {
+    let err = '下载失败';
+    try {
+      const data = await res.json();
+      err = data.error || data.message || err;
+    } catch {
+      // ignore
+    }
+    throw new Error(err);
+  }
+  const blob = await res.blob();
+  const blobUrl = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = blobUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.URL.revokeObjectURL(blobUrl);
 }
 
 export const api = {
@@ -84,17 +123,44 @@ export const api = {
         body: JSON.stringify(data),
       }),
     me: () => request<{ user: any }>('/auth/me'),
+    searchUsers: (q = '') => request<any[]>(`/auth/users?q=${encodeURIComponent(q)}`),
     getMicrosoftLoginUrl: () => `${API_BASE}/auth/microsoft/login`,
   },
   notebooks: {
     list: (workspaceId?: string) =>
       request<any[]>(`/notebooks${workspaceId ? `?workspaceId=${workspaceId}` : ''}`),
-    create: (data: { workspaceId: string; name: string; description?: string }) =>
+    create: (data: { workspaceId: string; name: string; description?: string; parentId?: string }) =>
       request<any>('/notebooks', {
         method: 'POST',
         body: JSON.stringify(data),
       }),
     get: (id: string) => request<any>(`/notebooks/${id}`),
+    togglePin: (id: string, isPinned?: boolean) =>
+      request<any>(`/notebooks/${id}/pin`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isPinned }),
+      }),
+    toggleFavorite: (id: string, isFavorite?: boolean) =>
+      request<any>(`/notebooks/${id}/favorite`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isFavorite }),
+      }),
+    update: (id: string, data: { name?: string; description?: string; isPinned?: boolean; isFavorite?: boolean }) =>
+      request<any>(`/notebooks/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(data),
+      }),
+    delete: (id: string) =>
+      request<any>(`/notebooks/${id}`, {
+        method: 'DELETE',
+      }),
+    exportZipUrl: (id: string) =>
+      `${API_BASE}/notebooks/${id}/export/zip?token=${localStorage.getItem('token') || ''}`,
+    downloadZip: (id: string, notebookName = 'notebook') =>
+      downloadFileWithAuth(
+        `${API_BASE}/notebooks/${id}/export/zip`,
+        `${notebookName}-export-${Date.now()}.zip`
+      ),
   },
   notes: {
     list: (params: {
@@ -106,6 +172,11 @@ export const api = {
       limit?: number;
       offset?: number;
       includeTrashed?: boolean;
+      isPinned?: boolean;
+      isFavorite?: boolean;
+      startDate?: string;
+      endDate?: string;
+      hasAttachment?: boolean;
     } = {}) => {
       const q = new URLSearchParams();
       if (params.notebookId) q.set('notebookId', params.notebookId);
@@ -116,6 +187,11 @@ export const api = {
       if (params.limit !== undefined) q.set('limit', String(params.limit));
       if (params.offset !== undefined) q.set('offset', String(params.offset));
       if (params.includeTrashed) q.set('includeTrashed', 'true');
+      if (params.isPinned !== undefined) q.set('isPinned', String(params.isPinned));
+      if (params.isFavorite !== undefined) q.set('isFavorite', String(params.isFavorite));
+      if (params.startDate) q.set('startDate', params.startDate);
+      if (params.endDate) q.set('endDate', params.endDate);
+      if (params.hasAttachment !== undefined) q.set('hasAttachment', String(params.hasAttachment));
       return request<any>(`/notes?${q.toString()}`);
     },
     get: (id: string) => request<any>(`/notes/${id}`),
@@ -124,10 +200,40 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(data),
       }),
-    update: (id: string, data: { title?: string; content?: string; notebookId?: string }) =>
+    createFromTemplate: (templateId: string, data: { notebookId: string; title?: string }) =>
+      request<any>(`/notes/from-template/${templateId}`, {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    update: (id: string, data: { title?: string; content?: string; notebookId?: string; isPinned?: boolean; isFavorite?: boolean }) =>
       request<any>(`/notes/${id}`, {
         method: 'PATCH',
         body: JSON.stringify(data),
+      }),
+    batchTrash: (noteIds: string[]) =>
+      request<{ success: boolean; count: number; trashedIds: string[] }>('/notes/batch/trash', {
+        method: 'POST',
+        body: JSON.stringify({ noteIds }),
+      }),
+    batchTag: (noteIds: string[], tagIds: string[], action: 'add' | 'remove' = 'add') =>
+      request<{ success: boolean; count: number }>('/notes/batch/tags', {
+        method: 'POST',
+        body: JSON.stringify({ noteIds, tagIds, action }),
+      }),
+    batchMove: (noteIds: string[], targetNotebookId: string) =>
+      request<{ success: boolean; count: number }>('/notes/batch/move', {
+        method: 'POST',
+        body: JSON.stringify({ noteIds, targetNotebookId }),
+      }),
+    togglePin: (id: string, isPinned?: boolean) =>
+      request<any>(`/notes/${id}/pin`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isPinned }),
+      }),
+    toggleFavorite: (id: string, isFavorite?: boolean) =>
+      request<any>(`/notes/${id}/favorite`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isFavorite }),
       }),
     trash: (id: string) =>
       request<any>(`/notes/${id}`, {
@@ -143,8 +249,97 @@ export const api = {
       request<any>(`/notes/${id}/permanent`, {
         method: 'DELETE',
       }),
+    emptyTrash: () =>
+      request<{ success: boolean; count: number; message: string }>('/notes/trash/empty', {
+        method: 'DELETE',
+      }),
+    listVersions: (id: string) => request<any[]>(`/notes/${id}/versions`),
+    getVersion: (id: string, versionId: string) =>
+      request<any>(`/notes/${id}/versions/${versionId}`),
+    restoreVersion: (id: string, versionId: string) =>
+      request<any>(`/notes/${id}/versions/${versionId}/restore`, {
+        method: 'POST',
+      }),
+    listPermissions: (id: string) => request<any>(`/notes/${id}/permissions`),
+    grantPermission: (id: string, data: { email?: string; targetUserId?: string; role: 'viewer' | 'editor' }) =>
+      request<any>(`/notes/${id}/permissions`, {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    revokePermission: (id: string, targetUserId: string) =>
+      request<any>(`/notes/${id}/permissions/${targetUserId}`, {
+        method: 'DELETE',
+      }),
+    listShared: (limit = 50, offset = 0) =>
+      request<any>(`/notes/shared?limit=${limit}&offset=${offset}`),
+    backlinks: (id: string) => request<any[]>(`/notes/${id}/backlinks`),
+    batchExportZip: (noteIds: string[]) =>
+      downloadFileWithAuth(
+        `${API_BASE}/notes/batch/export/zip`,
+        `batch-notes-export-${Date.now()}.zip`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ noteIds }),
+        }
+      ),
+    listComments: (noteId: string) => request<any[]>(`/notes/${noteId}/comments`),
+    addComment: (noteId: string, content: string, parentId?: string) =>
+      request<any>(`/notes/${noteId}/comments`, {
+        method: 'POST',
+        body: JSON.stringify({ content, parentId }),
+      }),
+    deleteComment: (noteId: string, commentId: string) =>
+      request<any>(`/notes/${noteId}/comments/${commentId}`, {
+        method: 'DELETE',
+      }),
     exportUrl: (id: string, format: 'markdown' | 'zip') =>
-      `${API_BASE}/notes/${id}/export?format=${format}`,
+      `${API_BASE}/notes/${id}/export?format=${format}&token=${localStorage.getItem('token') || ''}`,
+  },
+  notifications: {
+    list: (params: { isRead?: boolean; limit?: number; offset?: number } = {}) => {
+      const q = new URLSearchParams();
+      if (params.isRead !== undefined) q.set('isRead', String(params.isRead));
+      if (params.limit !== undefined) q.set('limit', String(params.limit));
+      if (params.offset !== undefined) q.set('offset', String(params.offset));
+      return request<{ total: number; unreadCount: number; items: any[]; limit: number; offset: number }>(
+        `/notifications?${q.toString()}`
+      );
+    },
+    markRead: (id: string) =>
+      request<{ success: boolean; id: string }>(`/notifications/${id}/read`, {
+        method: 'PATCH',
+      }),
+    markAsRead: (id: string) =>
+      request<{ success: boolean; id: string }>(`/notifications/${id}/read`, {
+        method: 'PATCH',
+      }),
+    markAllRead: () =>
+      request<{ success: boolean; updatedCount: number }>('/notifications/read-all', {
+        method: 'POST',
+      }),
+    markAllAsRead: () =>
+      request<{ success: boolean; updatedCount: number }>('/notifications/read-all', {
+        method: 'POST',
+      }),
+  },
+  templates: {
+    list: () => request<any[]>('/templates'),
+    get: (id: string) => request<any>(`/templates/${id}`),
+    create: (data: { title: string; content: string; contentFormat?: string; description?: string; icon?: string }) =>
+      request<any>('/templates', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    delete: (id: string) =>
+      request<any>(`/templates/${id}`, {
+        method: 'DELETE',
+      }),
+    instantiate: (templateId: string, data: { notebookId: string; title?: string }) =>
+      request<any>(`/templates/${templateId}/instantiate`, {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
   },
   tags: {
     list: () => request<any[]>('/tags'),
@@ -189,6 +384,16 @@ export const api = {
         body: formData,
       });
     },
+    downloadReport: (report: any, notebookName?: string) =>
+      downloadFileWithAuth(
+        `${API_BASE}/import/enex/report/download`,
+        `enex-reconciliation-report-${Date.now()}.md`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ report, notebookName }),
+        }
+      ),
   },
   ai: {
     summarize: (noteId: string, provider?: string, model?: string) =>
@@ -203,4 +408,192 @@ export const api = {
       }),
     audit: () => request<any>('/ai/audit'),
   },
+  admin: {
+    listMembers: (orgId?: string) =>
+      request<any[]>(`/admin/members${orgId ? `?orgId=${orgId}` : ''}`),
+    updateMemberStatus: (id: string, status: 'active' | 'disabled', orgId?: string) =>
+      request<any>(`/admin/members/${id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status, orgId }),
+      }),
+    updateMemberRole: (
+      id: string,
+      roleOrPayload: 'admin' | 'member' | { roleId?: string; role?: 'admin' | 'member'; orgId?: string },
+      orgId?: string
+    ) => {
+      const payload =
+        typeof roleOrPayload === 'string'
+          ? { role: roleOrPayload, orgId }
+          : { ...roleOrPayload, orgId: orgId || roleOrPayload.orgId };
+      return request<any>(`/admin/members/${id}/role`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      });
+    },
+    listWorkspaces: (orgId?: string) =>
+      request<any[]>(`/admin/workspaces${orgId ? `?orgId=${orgId}` : ''}`),
+    listAuditLogs: (limit = 50, offset = 0) =>
+      request<any>(`/admin/audit-logs?limit=${limit}&offset=${offset}`),
+    getStorageUsage: () => request<any>('/admin/storage-usage'),
+    listDownloadResources: () =>
+      request<any[]>('/admin/downloads/resources'),
+    updateDownloadPolicy: (type: 'note' | 'attachment', id: string, policy: { allowDownload?: boolean; maxDownloads?: number | null; resetCount?: boolean }) =>
+      request<any>(`/admin/downloads/resources/${type}/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(policy),
+      }),
+    listDownloadLogs: (params: { q?: string; status?: string; startDate?: string; endDate?: string; limit?: number; offset?: number } = {}) => {
+      const q = new URLSearchParams();
+      if (params.q) q.set('q', params.q);
+      if (params.status) q.set('status', params.status);
+      if (params.startDate) q.set('startDate', params.startDate);
+      if (params.endDate) q.set('endDate', params.endDate);
+      if (params.limit !== undefined) q.set('limit', String(params.limit));
+      if (params.offset !== undefined) q.set('offset', String(params.offset));
+      return request<any>(`/admin/downloads/logs?${q.toString()}`);
+    },
+    listSystemLogs: (params: { q?: string; action?: string; startDate?: string; endDate?: string; limit?: number; offset?: number } = {}) => {
+      const q = new URLSearchParams();
+      if (params.q) q.set('q', params.q);
+      if (params.action) q.set('action', params.action);
+      if (params.startDate) q.set('startDate', params.startDate);
+      if (params.endDate) q.set('endDate', params.endDate);
+      if (params.limit !== undefined) q.set('limit', String(params.limit));
+      if (params.offset !== undefined) q.set('offset', String(params.offset));
+      return request<any>(`/admin/system-logs?${q.toString()}`);
+    },
+    getGovernanceSettings: () => request<{ trashRetentionDays: number }>('/admin/governance/settings'),
+    updateGovernanceSettings: (data: { trashRetentionDays: number }) =>
+      request<{ success: boolean; trashRetentionDays: number }>('/admin/governance/settings', {
+        method: 'PATCH',
+        body: JSON.stringify(data),
+      }),
+    purgeExpiredTrash: (days?: number) =>
+      request<{ success: boolean; purgedCount: number; retentionDays: number }>('/admin/trash/purge-expired', {
+        method: 'POST',
+        body: JSON.stringify({ days }),
+      }),
+    inviteMember: (data: {
+      email: string;
+      role?: 'admin' | 'member';
+      roleId?: string;
+      deptId?: string;
+      displayName?: string;
+      orgId?: string;
+    }) =>
+      request<any>('/admin/members/invite', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    removeMember: (id: string, orgId?: string) =>
+      request<any>(`/admin/members/${id}${orgId ? `?orgId=${orgId}` : ''}`, {
+        method: 'DELETE',
+      }),
+  },
+  roles: {
+    list: (orgId?: string) =>
+      request<RoleItem[]>(`/org/roles${orgId ? `?orgId=${orgId}` : ''}`),
+    get: (id: string, orgId?: string) =>
+      request<RoleItem>(`/org/roles/${id}${orgId ? `?orgId=${orgId}` : ''}`),
+    create: (data: {
+      name: string;
+      description?: string;
+      permissions?: string[];
+      copyFromRoleId?: string;
+      orgId?: string;
+    }) =>
+      request<RoleItem>('/org/roles', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    update: (id: string, data: { name?: string; description?: string; orgId?: string }) =>
+      request<RoleItem>(`/org/roles/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(data),
+      }),
+    delete: (id: string, orgId?: string) =>
+      request<{ success: boolean; deletedRoleId: string }>(
+        `/org/roles/${id}${orgId ? `?orgId=${orgId}` : ''}`,
+        { method: 'DELETE' }
+      ),
+    updatePermissions: (id: string, permissions: string[], orgId?: string) =>
+      request<RoleItem>(`/org/roles/${id}/permissions`, {
+        method: 'PUT',
+        body: JSON.stringify({ permissions, orgId }),
+      }),
+    getPermissions: () =>
+      request<{ groups: PermissionGroup[]; catalog: PermissionDefinition[] }>('/org/permissions'),
+  },
+  workspaces: {
+    list: () => request<any[]>('/workspaces'),
+    create: (data: { name: string; description?: string; isPrivate?: boolean; orgId?: string }) =>
+      request<any>('/workspaces', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    update: (id: string, data: { name?: string; description?: string }) =>
+      request<any>(`/workspaces/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(data),
+      }),
+  },
+  comments: {
+    list: (noteId: string) => request<any[]>(`/notes/${noteId}/comments`),
+    create: (noteId: string, content: string, parentId?: string) =>
+      request<any>(`/notes/${noteId}/comments`, {
+        method: 'POST',
+        body: JSON.stringify({ content, parentId }),
+      }),
+    delete: (noteId: string, commentId: string) =>
+      request<any>(`/notes/${noteId}/comments/${commentId}`, {
+        method: 'DELETE',
+      }),
+  },
+  branding: {
+    get: (orgId?: string) =>
+      request<{
+        orgId: string | null;
+        brandName: string;
+        brandLogoUrl: string | null;
+        isCustom: boolean;
+        updatedAt: string | null;
+      }>(`/org/branding${orgId ? `?orgId=${orgId}` : ''}`),
+    update: (data: { brandName?: string | null; orgId?: string }) =>
+      request<{
+        orgId: string | null;
+        brandName: string;
+        brandLogoUrl: string | null;
+        isCustom: boolean;
+        updatedAt: string | null;
+      }>('/org/branding', {
+        method: 'PUT',
+        body: JSON.stringify(data),
+      }),
+    uploadLogo: (file: File, orgId?: string) => {
+      const formData = new FormData();
+      formData.append('file', file);
+      if (orgId) formData.append('orgId', orgId);
+      return request<{
+        orgId: string | null;
+        brandName: string;
+        brandLogoUrl: string | null;
+        isCustom: boolean;
+        updatedAt: string | null;
+      }>('/org/branding/logo', {
+        method: 'POST',
+        body: formData,
+      });
+    },
+    deleteLogo: (orgId?: string) =>
+      request<{
+        orgId: string | null;
+        brandName: string;
+        brandLogoUrl: string | null;
+        isCustom: boolean;
+        updatedAt: string | null;
+      }>(`/org/branding/logo${orgId ? `?orgId=${orgId}` : ''}`, {
+        method: 'DELETE',
+      }),
+  },
 };
+

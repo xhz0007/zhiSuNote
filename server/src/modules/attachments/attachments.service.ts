@@ -3,7 +3,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { pool } from '../../db';
 import { config } from '../../config';
-import { canAccessNote } from '../../middleware/permission';
+import { canAccessNote, isUserAdminForAttachment } from '../../middleware/permission';
 
 export class ForbiddenError extends Error {
   constructor(message = 'Access denied: insufficient permissions') {
@@ -76,9 +76,14 @@ export async function uploadAttachment(
   };
 }
 
+import { isUserAdmin } from '../../middleware/permission';
+import { recordDownloadLog, recordSystemAuditLog } from '../admin/audit.service';
+
 export async function getAttachmentMetadata(attachmentId: string) {
   const { rows } = await pool.query(
-    `SELECT id, note_id, filename, mime_type, byte_size, storage_path, hash_sha256, created_by, created_at
+    `SELECT id, note_id, filename, mime_type, byte_size, storage_path, hash_sha256,
+            download_count, max_downloads, coalesce(allow_download, true) as allow_download,
+            created_by, created_at
      FROM attachments
      WHERE id = $1`,
     [attachmentId]
@@ -91,7 +96,11 @@ export async function getAttachmentMetadata(attachmentId: string) {
   return rows[0];
 }
 
-export async function getAttachmentFileForDownload(userId: string, attachmentId: string) {
+export async function getAttachmentFileForDownload(
+  userId: string,
+  attachmentId: string,
+  clientInfo?: { ip?: string; userEmail?: string; userName?: string }
+) {
   // 1. Fetch metadata
   const attachment = await getAttachmentMetadata(attachmentId);
 
@@ -101,23 +110,98 @@ export async function getAttachmentFileForDownload(userId: string, attachmentId:
     throw new ForbiddenError('You do not have permission to access this attachment.');
   }
 
-  // 3. Check download limits if configured
-  if (attachment.max_downloads !== null && attachment.download_count >= attachment.max_downloads) {
-    throw new ForbiddenError('Download limit reached for this attachment.');
+  const isAdmin = await isUserAdminForAttachment(userId, attachment.id);
+
+  // 3. Check if download is disabled by administrator
+  if (!attachment.allow_download && !isAdmin) {
+    await recordDownloadLog({
+      userId,
+      userEmail: clientInfo?.userEmail,
+      userName: clientInfo?.userName,
+      noteId: attachment.note_id,
+      attachmentId: attachment.id,
+      resourceType: 'attachment',
+      resourceName: attachment.filename,
+      byteSize: attachment.byte_size,
+      ipAddress: clientInfo?.ip,
+      status: 'permission_denied',
+      reason: '管理员已禁用该附件的下载权限',
+    });
+    await recordSystemAuditLog({
+      userId,
+      userEmail: clientInfo?.userEmail,
+      userName: clientInfo?.userName,
+      action: 'DOWNLOAD_BLOCKED',
+      targetType: 'attachment',
+      targetId: attachment.id,
+      details: { reason: 'allow_download_false', filename: attachment.filename },
+      ipAddress: clientInfo?.ip,
+    });
+    throw new ForbiddenError('该附件下载已被管理员关闭 (Download disabled by administrator)');
   }
 
-  // 4. Resolve file path on disk
+  // 4. Check download limits if configured
+  if (
+    attachment.max_downloads !== null &&
+    attachment.download_count >= attachment.max_downloads &&
+    !isAdmin
+  ) {
+    await recordDownloadLog({
+      userId,
+      userEmail: clientInfo?.userEmail,
+      userName: clientInfo?.userName,
+      noteId: attachment.note_id,
+      attachmentId: attachment.id,
+      resourceType: 'attachment',
+      resourceName: attachment.filename,
+      byteSize: attachment.byte_size,
+      ipAddress: clientInfo?.ip,
+      status: 'limit_exceeded',
+      reason: `已达到最大下载次数限制 (${attachment.max_downloads} 次)`,
+    });
+    await recordSystemAuditLog({
+      userId,
+      userEmail: clientInfo?.userEmail,
+      userName: clientInfo?.userName,
+      action: 'DOWNLOAD_BLOCKED',
+      targetType: 'attachment',
+      targetId: attachment.id,
+      details: {
+        reason: 'max_downloads_exceeded',
+        maxDownloads: attachment.max_downloads,
+        currentCount: attachment.download_count,
+      },
+      ipAddress: clientInfo?.ip,
+    });
+    throw new ForbiddenError(`该附件已达到最大下载次数限制 (${attachment.max_downloads} 次)`);
+  }
+
+  // 5. Resolve file path on disk
   const absolutePath = path.join(config.storage.dir, attachment.storage_path);
   if (!fs.existsSync(absolutePath)) {
     throw new NotFoundError('Attachment file missing on server disk.');
   }
 
-  // 5. Increment download count in DB
+  // 6. Increment download count in DB
   await pool.query(
     'UPDATE attachments SET download_count = download_count + 1 WHERE id = $1',
     [attachmentId]
   );
   attachment.download_count += 1;
+
+  // 7. Record successful download audit log
+  await recordDownloadLog({
+    userId,
+    userEmail: clientInfo?.userEmail,
+    userName: clientInfo?.userName,
+    noteId: attachment.note_id,
+    attachmentId: attachment.id,
+    resourceType: 'attachment',
+    resourceName: attachment.filename,
+    byteSize: attachment.byte_size,
+    ipAddress: clientInfo?.ip,
+    status: 'success',
+  });
 
   return {
     attachment,
@@ -132,7 +216,8 @@ export async function listNoteAttachments(userId: string, noteId: string) {
   }
 
   const { rows } = await pool.query(
-    `SELECT id, note_id, filename, mime_type, byte_size, hash_sha256, download_count, max_downloads, created_at
+    `SELECT id, note_id, filename, mime_type, byte_size, hash_sha256,
+            download_count, max_downloads, coalesce(allow_download, true) as allow_download, created_at
      FROM attachments
      WHERE note_id = $1
      ORDER BY created_at ASC`,

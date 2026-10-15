@@ -1,0 +1,42 @@
+<svg width="64" height="64" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Zhisu (知序) Brand Favicon: Two staggered pages with transparent negative space and top-right dog-ear fold -->
+  <!-- Back Sheet (Top-Left) -->
+  <path
+    d="M 15 22
+       A 10 10 0 0 1 25 12
+       H 53
+       A 10 10 0 0 1 63 22
+       V 26
+       H 38
+       A 3 3 0 0 0 35 29
+       V 66
+       A 10 10 0 0 1 25 76
+       H 25
+       A 10 10 0 0 1 15 66
+       Z"
+    fill="#3B5BDB"
+  />
+
+  <!-- Front Sheet (Offset Down-Right) -->
+  <path
+    d="M 40 32
+       H 68
+       L 84 48
+       V 84
+       A 8 8 0 0 1 76 92
+       H 48
+       A 8 8 0 0 1 40 84
+       Z"
+    fill="#3B5BDB"
+  />
+
+  <!-- Dog-Ear Fold Flap on Top-Right -->
+  <path
+    d="M 68 32
+       V 44
+       A 4 4 0 0 0 72 48
+       H 84
+       Z"
+    fill="#748FFC"
+  />
+</svg>

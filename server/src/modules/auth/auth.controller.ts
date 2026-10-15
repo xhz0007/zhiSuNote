@@ -10,6 +10,7 @@ import {
 } from './auth.service';
 import { AuthenticatedRequest } from '../../middleware/auth';
 import { config } from '../../config';
+import { pool } from '../../db';
 
 const registerSchema = z.object({
   email: z.string().email(),
@@ -47,6 +48,9 @@ export async function login(req: Request, res: Response) {
     const result = await loginLocal(parsed.data.email, parsed.data.password);
     return res.status(200).json(result);
   } catch (err: any) {
+    if (err.message.includes('Account is disabled')) {
+      return res.status(403).json({ error: err.message });
+    }
     if (err.message.includes('Invalid email or password')) {
       return res.status(401).json({ error: err.message });
     }
@@ -91,8 +95,16 @@ export async function microsoftCallback(req: Request, res: Response) {
     }
 
     const result = await handleMicrosoftCallback(code as string, state as string);
+    const acceptHeader = req.headers.accept || '';
+    if (acceptHeader.includes('text/html')) {
+      return res.redirect(`/?token=${result.token}`);
+    }
     return res.status(200).json(result);
   } catch (err: any) {
+    const acceptHeader = req.headers.accept || '';
+    if (acceptHeader.includes('text/html')) {
+      return res.redirect(`/login?error=${encodeURIComponent(err.message)}`);
+    }
     return res.status(400).json({ error: err.message });
   }
 }
@@ -107,26 +119,35 @@ export async function microsoftLogout(_req: Request, res: Response) {
   });
 }
 
-// Automated verification endpoint for test suite / mock SSO
-export async function mockSsoLogin(req: Request, res: Response) {
+export async function searchUsers(req: Request, res: Response) {
   try {
-    const schema = z.object({
-      oid: z.string().min(1),
-      email: z.string().email(),
-      displayName: z.string().min(1),
-    });
-    const parsed = schema.safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(400).json({ error: 'Invalid mock SSO payload', details: parsed.error.format() });
+    const q = ((req.query.q as string) || '').trim();
+    const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 50;
+    const values: any[] = [];
+    let sql = `
+      SELECT u.id, u.email, u.display_name as "displayName", u.status, u.auth_provider as "authProvider",
+             COALESCE((SELECT om.role FROM org_members om WHERE om.user_id = u.id ORDER BY CASE WHEN om.role = 'owner' THEN 1 WHEN om.role = 'admin' THEN 2 ELSE 3 END LIMIT 1), 'member') as role
+      FROM users u
+    `;
+    if (q) {
+      values.push(`%${q}%`);
+      values.push(q);
+      sql += ' WHERE (u.email ILIKE $1 OR u.display_name ILIKE $1)';
+      sql += ` ORDER BY CASE 
+        WHEN LOWER(u.email) = LOWER($2) THEN 0 
+        WHEN LOWER(u.display_name) = LOWER($2) THEN 1 
+        WHEN LOWER(u.email) LIKE LOWER($2) || '@%' THEN 2
+        WHEN LOWER(u.email) LIKE LOWER($2) || '%' THEN 3
+        WHEN LOWER(u.display_name) LIKE LOWER($2) || '%' THEN 4
+        ELSE 5 
+      END, u.display_name ASC, u.created_at ASC LIMIT ${limit}`;
+    } else {
+      sql += ` ORDER BY u.display_name ASC LIMIT ${limit}`;
     }
-    const result = await provisionOrLinkSsoUser({
-      oid: parsed.data.oid,
-      email: parsed.data.email,
-      displayName: parsed.data.displayName,
-      provider: 'microsoft',
-    });
-    return res.status(200).json(result);
+    const { rows } = await pool.query(sql, values);
+    return res.status(200).json(rows);
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
 }
+

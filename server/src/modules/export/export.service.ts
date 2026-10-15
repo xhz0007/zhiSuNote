@@ -2,8 +2,9 @@ import fs from 'fs';
 import path from 'path';
 import { pool } from '../../db';
 import { config } from '../../config';
-import { canAccessNote } from '../../middleware/permission';
+import { canAccessNote, canAccessNotebook, isUserAdminForNote } from '../../middleware/permission';
 import { createZipArchive, ZipEntry } from '../../utils/zip';
+import { recordDownloadLog, recordSystemAuditLog } from '../admin/audit.service';
 
 export class ForbiddenError extends Error {
   constructor(message = 'Access denied: insufficient permissions') {
@@ -24,7 +25,12 @@ function sanitizeFilename(title: string): string {
   return sanitized || 'untitled_note';
 }
 
-async function getNoteDetails(userId: string, noteId: string) {
+async function getNoteDetails(
+  userId: string,
+  noteId: string,
+  format: 'markdown' | 'zip',
+  clientInfo?: { ip?: string; userEmail?: string; userName?: string }
+) {
   const allowed = await canAccessNote(userId, noteId, 'read');
   if (!allowed) {
     throw new ForbiddenError('You do not have permission to export this note.');
@@ -32,7 +38,10 @@ async function getNoteDetails(userId: string, noteId: string) {
 
   const noteRes = await pool.query(
     `SELECT n.id, n.notebook_id, n.title, n.content, n.content_format, n.owner_id,
-            n.is_trashed, n.created_at, n.updated_at, u.display_name as owner_name
+            n.is_trashed, n.created_at, n.updated_at,
+            coalesce(n.allow_download, true) as allow_download,
+            n.max_downloads, n.download_count,
+            u.display_name as owner_name
      FROM notes n
      JOIN users u ON n.owner_id = u.id
      WHERE n.id = $1`,
@@ -44,6 +53,69 @@ async function getNoteDetails(userId: string, noteId: string) {
   }
 
   const note = noteRes.rows[0];
+  const isAdmin = await isUserAdminForNote(userId, noteId);
+
+  // 1. Check if download is disabled by administrator
+  if (!note.allow_download && !isAdmin) {
+    await recordDownloadLog({
+      userId,
+      userEmail: clientInfo?.userEmail,
+      userName: clientInfo?.userName,
+      noteId: note.id,
+      resourceType: format === 'zip' ? 'note_zip' : 'note_markdown',
+      resourceName: `${note.title}.${format === 'zip' ? 'zip' : 'md'}`,
+      byteSize: 0,
+      ipAddress: clientInfo?.ip,
+      status: 'permission_denied',
+      reason: '管理员已禁用该笔记的导出下载权限',
+    });
+    await recordSystemAuditLog({
+      userId,
+      userEmail: clientInfo?.userEmail,
+      userName: clientInfo?.userName,
+      action: 'DOWNLOAD_BLOCKED',
+      targetType: 'note',
+      targetId: note.id,
+      details: { reason: 'allow_download_false', noteTitle: note.title, format },
+      ipAddress: clientInfo?.ip,
+    });
+    throw new ForbiddenError('该笔记导出下载功能已被管理员关闭 (Note download disabled by administrator)');
+  }
+
+  // 2. Check download limits if configured
+  if (note.max_downloads !== null && note.download_count >= note.max_downloads && !isAdmin) {
+    await recordDownloadLog({
+      userId,
+      userEmail: clientInfo?.userEmail,
+      userName: clientInfo?.userName,
+      noteId: note.id,
+      resourceType: format === 'zip' ? 'note_zip' : 'note_markdown',
+      resourceName: `${note.title}.${format === 'zip' ? 'zip' : 'md'}`,
+      byteSize: 0,
+      ipAddress: clientInfo?.ip,
+      status: 'limit_exceeded',
+      reason: `已达到最大下载导出次数限制 (${note.max_downloads} 次)`,
+    });
+    await recordSystemAuditLog({
+      userId,
+      userEmail: clientInfo?.userEmail,
+      userName: clientInfo?.userName,
+      action: 'DOWNLOAD_BLOCKED',
+      targetType: 'note',
+      targetId: note.id,
+      details: {
+        reason: 'max_downloads_exceeded',
+        maxDownloads: note.max_downloads,
+        currentCount: note.download_count,
+      },
+      ipAddress: clientInfo?.ip,
+    });
+    throw new ForbiddenError(`该笔记已达到最大导出下载次数限制 (${note.max_downloads} 次)`);
+  }
+
+  // 3. Increment note download count
+  await pool.query('UPDATE notes SET download_count = download_count + 1 WHERE id = $1', [note.id]);
+  note.download_count += 1;
 
   const tagsRes = await pool.query(
     `SELECT t.name FROM note_tags nt
@@ -66,8 +138,12 @@ async function getNoteDetails(userId: string, noteId: string) {
   return { note, tags, attachments };
 }
 
-export async function exportNoteMarkdown(userId: string, noteId: string): Promise<{ filename: string; content: string }> {
-  const { note, tags } = await getNoteDetails(userId, noteId);
+export async function exportNoteMarkdown(
+  userId: string,
+  noteId: string,
+  clientInfo?: { ip?: string; userEmail?: string; userName?: string }
+): Promise<{ filename: string; content: string }> {
+  const { note, tags } = await getNoteDetails(userId, noteId, 'markdown', clientInfo);
   const safeTitle = sanitizeFilename(note.title);
 
   const frontmatter = [
@@ -83,14 +159,31 @@ export async function exportNoteMarkdown(userId: string, noteId: string): Promis
     note.content,
   ].join('\n');
 
+  // Record successful download log
+  await recordDownloadLog({
+    userId,
+    userEmail: clientInfo?.userEmail,
+    userName: clientInfo?.userName,
+    noteId: note.id,
+    resourceType: 'note_markdown',
+    resourceName: `${safeTitle}.md`,
+    byteSize: Buffer.byteLength(frontmatter, 'utf8'),
+    ipAddress: clientInfo?.ip,
+    status: 'success',
+  });
+
   return {
     filename: `${safeTitle}.md`,
     content: frontmatter,
   };
 }
 
-export async function exportNoteZip(userId: string, noteId: string): Promise<{ filename: string; buffer: Buffer }> {
-  const { note, tags, attachments } = await getNoteDetails(userId, noteId);
+export async function exportNoteZip(
+  userId: string,
+  noteId: string,
+  clientInfo?: { ip?: string; userEmail?: string; userName?: string }
+): Promise<{ filename: string; buffer: Buffer }> {
+  const { note, tags, attachments } = await getNoteDetails(userId, noteId, 'zip', clientInfo);
   const safeTitle = sanitizeFilename(note.title);
 
   const mdLines = [
@@ -109,33 +202,241 @@ export async function exportNoteZip(userId: string, noteId: string): Promise<{ f
   if (attachments.length > 0) {
     mdLines.push('', '## Attachments');
     for (const att of attachments) {
-      mdLines.push(`- [${att.filename}](attachments/${encodeURIComponent(att.filename)})`);
+      mdLines.push(`- [${att.filename}](attachments/${att.filename})`);
     }
   }
 
   const entries: ZipEntry[] = [
     {
       name: `${safeTitle}.md`,
-      data: mdLines.join('\n'),
-      mtime: note.updated_at,
+      data: Buffer.from(mdLines.join('\n'), 'utf8'),
     },
   ];
 
   for (const att of attachments) {
-    const absPath = path.join(config.storage.dir, att.storage_path);
-    if (fs.existsSync(absPath)) {
-      const fileBuffer = fs.readFileSync(absPath);
+    const fullPath = path.join(config.storage.dir, att.storage_path);
+    if (fs.existsSync(fullPath)) {
+      const fileBuffer = fs.readFileSync(fullPath);
       entries.push({
         name: `attachments/${att.filename}`,
         data: fileBuffer,
-        mtime: att.created_at,
       });
     }
   }
 
   const zipBuffer = createZipArchive(entries);
+
+  // Record successful download log
+  await recordDownloadLog({
+    userId,
+    userEmail: clientInfo?.userEmail,
+    userName: clientInfo?.userName,
+    noteId: note.id,
+    resourceType: 'note_zip',
+    resourceName: `${safeTitle}.zip`,
+    byteSize: zipBuffer.length,
+    ipAddress: clientInfo?.ip,
+    status: 'success',
+  });
+
   return {
     filename: `${safeTitle}.zip`,
     buffer: zipBuffer,
   };
 }
+
+export async function exportNotebookZip(
+  userId: string,
+  notebookId: string,
+  clientInfo?: { ip?: string; userEmail?: string; userName?: string }
+) {
+  const allowed = await canAccessNotebook(userId, notebookId, 'read');
+  if (!allowed) {
+    throw new ForbiddenError('You do not have permission to export this notebook.');
+  }
+
+  const nbRes = await pool.query('SELECT id, name FROM notebooks WHERE id = $1', [notebookId]);
+  if (nbRes.rows.length === 0) {
+    throw new NotFoundError('Notebook not found.');
+  }
+  const notebook = nbRes.rows[0];
+  const safeNbName = sanitizeFilename(notebook.name);
+
+  // Fetch all non-trashed notes in notebook
+  const notesRes = await pool.query(
+    `SELECT n.id, n.title, n.content, n.content_format, n.created_at, n.updated_at,
+            coalesce(n.allow_download, true) as allow_download
+     FROM notes n
+     WHERE n.notebook_id = $1 AND n.is_trashed = false
+     ORDER BY n.created_at ASC`,
+    [notebookId]
+  );
+
+  const entries: ZipEntry[] = [];
+
+  for (const note of notesRes.rows) {
+    if (!note.allow_download) continue; // skip notes disabled by admin policy
+
+    const safeTitle = sanitizeFilename(note.title);
+
+    // Tags
+    const tagsRes = await pool.query(
+      `SELECT t.name FROM tags t
+       JOIN note_tags nt ON t.id = nt.tag_id
+       WHERE nt.note_id = $1`,
+      [note.id]
+    );
+    const tags = tagsRes.rows.map((r: any) => r.name);
+
+    // Attachments
+    const attRes = await pool.query(
+      `SELECT id, filename, byte_size, mime_type, storage_path, allow_download
+       FROM attachments
+       WHERE note_id = $1`,
+      [note.id]
+    );
+    const attachments = attRes.rows.filter((a: any) => a.allow_download !== false);
+
+    const mdLines = [
+      '---',
+      `title: "${note.title.replace(/"/g, '\\"')}"`,
+      `created_at: "${note.created_at}"`,
+      `updated_at: "${note.updated_at}"`,
+      `tags: [${tags.map((t: string) => `"${t}"`).join(', ')}]`,
+      '---',
+      '',
+      note.content || '',
+    ];
+
+    if (attachments.length > 0) {
+      mdLines.push('', '## Attachments');
+      for (const att of attachments) {
+        mdLines.push(`- [${att.filename}](attachments/${safeTitle}/${att.filename})`);
+      }
+    }
+
+    entries.push({
+      name: `${safeTitle}.md`,
+      data: Buffer.from(mdLines.join('\n'), 'utf8'),
+    });
+
+    for (const att of attachments) {
+      const fullPath = path.join(config.storage.dir, att.storage_path);
+      if (fs.existsSync(fullPath)) {
+        entries.push({
+          name: `attachments/${safeTitle}/${att.filename}`,
+          data: fs.readFileSync(fullPath),
+        });
+      }
+    }
+  }
+
+  const zipBuffer = createZipArchive(entries);
+
+  await recordDownloadLog({
+    userId,
+    userEmail: clientInfo?.userEmail,
+    userName: clientInfo?.userName,
+    resourceType: 'notebook_zip',
+    resourceName: `${safeNbName}.zip`,
+    byteSize: zipBuffer.length,
+    ipAddress: clientInfo?.ip,
+    status: 'success',
+  });
+
+  return {
+    filename: `${safeNbName}.zip`,
+    buffer: zipBuffer,
+  };
+}
+
+export async function exportBatchNotesZip(
+  userId: string,
+  noteIds: string[],
+  clientInfo?: { ip?: string; userEmail?: string; userName?: string }
+) {
+  if (!noteIds || noteIds.length === 0) {
+    throw new Error('noteIds array must not be empty.');
+  }
+
+  const entries: ZipEntry[] = [];
+
+  for (const noteId of noteIds) {
+    const allowed = await canAccessNote(userId, noteId, 'read');
+    if (!allowed) continue;
+
+    const noteRes = await pool.query(
+      `SELECT n.id, n.title, n.content, n.created_at, n.updated_at,
+              coalesce(n.allow_download, true) as allow_download
+       FROM notes n
+       WHERE n.id = $1 AND n.is_trashed = false`,
+      [noteId]
+    );
+    if (noteRes.rows.length === 0) continue;
+    const note = noteRes.rows[0];
+    if (!note.allow_download) continue;
+
+    const safeTitle = sanitizeFilename(note.title);
+
+    const tagsRes = await pool.query(
+      `SELECT t.name FROM tags t
+       JOIN note_tags nt ON t.id = nt.tag_id
+       WHERE nt.note_id = $1`,
+      [note.id]
+    );
+    const tags = tagsRes.rows.map((r: any) => r.name);
+
+    const attRes = await pool.query(
+      `SELECT id, filename, byte_size, storage_path, allow_download
+       FROM attachments
+       WHERE note_id = $1`,
+      [note.id]
+    );
+    const attachments = attRes.rows.filter((a: any) => a.allow_download !== false);
+
+    const mdLines = [
+      '---',
+      `title: "${note.title.replace(/"/g, '\\"')}"`,
+      `created_at: "${note.created_at}"`,
+      `updated_at: "${note.updated_at}"`,
+      `tags: [${tags.map((t: string) => `"${t}"`).join(', ')}]`,
+      '---',
+      '',
+      note.content || '',
+    ];
+
+    entries.push({
+      name: `${safeTitle}.md`,
+      data: Buffer.from(mdLines.join('\n'), 'utf8'),
+    });
+
+    for (const att of attachments) {
+      const fullPath = path.join(config.storage.dir, att.storage_path);
+      if (fs.existsSync(fullPath)) {
+        entries.push({
+          name: `attachments/${safeTitle}/${att.filename}`,
+          data: fs.readFileSync(fullPath),
+        });
+      }
+    }
+  }
+
+  const zipBuffer = createZipArchive(entries);
+
+  await recordDownloadLog({
+    userId,
+    userEmail: clientInfo?.userEmail,
+    userName: clientInfo?.userName,
+    resourceType: 'batch_notes_zip',
+    resourceName: 'notes_batch_export.zip',
+    byteSize: zipBuffer.length,
+    ipAddress: clientInfo?.ip,
+    status: 'success',
+  });
+
+  return {
+    filename: 'notes_batch_export.zip',
+    buffer: zipBuffer,
+  };
+}
+
