@@ -1,3 +1,11 @@
+> **English Overview** — Zhisu (知序) is a self-hosted, open-source (Apache-2.0) enterprise knowledge base and note-taking platform — an open alternative to Evernote / Notion for teams. It ships with role-based access control (RBAC), multi-workspace isolation, Evernote ENEX migration, note version history, comments & @mentions, PostgreSQL full-text search, audit logs, download governance, a hybrid AI gateway (Ollama / OpenAI-compatible providers), and a read-only **MCP server + REST API for coding agents such as Claude Code and OpenAI Codex**, so agents can retrieve team architecture docs and coding standards under the caller's own permissions with a full audit trail.
+>
+> **Stack:** React 18 + TypeScript + Vite + Tailwind CSS · Node.js 22 + Express + Zod · PostgreSQL 16 · Nginx · Docker Compose
+>
+> **Quick start:** `docker compose up -d --build` → http://localhost:3000
+>
+> **License:** Apache-2.0
+
 # 知序 (Zhisu) - 企业级开源知识库系统
 
 > 深度替代印象笔记 (Evernote) 的现代化企业开源知识库系统。基于 **Apache-2.0** 许可证，无任何商业闭源或侵权风险。融合 Notion 的呼吸感排版、Linear 的键盘效率与印象笔记的三栏高效组织工作流。支持 Claude Code、Codex 等编码智能体安全检索企业规范与架构设计文档。
