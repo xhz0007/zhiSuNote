@@ -398,6 +398,35 @@ async function main() {
     const appSource = fs.readFileSync(path.join(ROOT, 'server', 'src', 'app.ts'), 'utf8');
     check('服务端启用压缩、安全响应头并隐藏框架指纹', appSource.includes('app.use(compression())') && appSource.includes('X-Content-Type-Options') && appSource.includes("app.disable('x-powered-by')"));
 
+    const envExample = fs.readFileSync(path.join(ROOT, '.env.example'), 'utf8');
+    const prodCompose = fs.readFileSync(path.join(ROOT, 'deploy', 'docker-compose.prod.yml'), 'utf8');
+    check('代理信任与登录限流已写入环境变量与生产编排', envExample.includes('TRUST_PROXY=false') && envExample.includes('AUTH_RATE_LIMIT_MAX=30') && prodCompose.includes('TRUST_PROXY: "1"'));
+    check('开源治理文档齐全 (SECURITY / CONTRIBUTING / CHANGELOG)', fs.existsSync(path.join(ROOT, 'SECURITY.md')) && fs.existsSync(path.join(ROOT, 'CONTRIBUTING.md')) && fs.existsSync(path.join(ROOT, 'CHANGELOG.md')));
+    check('CI 包含 Docker 镜像构建验证', ciYaml.includes('docker-build') && ciYaml.includes('docker/build-push-action'));
+
+    // Rate limiter unit behavior (no Express server needed)
+    const { createRateLimiter } = require(path.join(serverDist, 'middleware', 'rateLimit.js'));
+    const limiter = createRateLimiter({ windowMs: 60_000, max: 2, keyGenerator: () => 'unit-test-key' });
+    const callLimiter = () => {
+      const headers = {};
+      let statusCode = 200;
+      let body = null;
+      let nextCalled = false;
+      const res = {
+        locals: {},
+        setHeader(name, value) { headers[name.toLowerCase()] = String(value); },
+        status(code) { statusCode = code; return this; },
+        json(payload) { body = payload; return this; },
+      };
+      limiter({ ip: '203.0.113.10', path: '/login', baseUrl: '' }, res, () => { nextCalled = true; });
+      return { headers, statusCode, body, nextCalled };
+    };
+    const rl1 = callLimiter();
+    const rl2 = callLimiter();
+    const rl3 = callLimiter();
+    check('限流器放行阈值内请求并返回 RateLimit 响应头', rl1.nextCalled && rl2.nextCalled && rl1.headers['ratelimit-remaining'] === '1' && rl2.headers['ratelimit-remaining'] === '0');
+    check('限流器超限返回 429 与 Retry-After', !rl3.nextCalled && rl3.statusCode === 429 && Number(rl3.headers['retry-after']) > 0 && rl3.body?.retryAfterSeconds > 0);
+
     // ---------------------------------------------------------------
     section('7. 运行期 HTTP：安全头 / 压缩 / 缓存 / SPA 回退');
     // ---------------------------------------------------------------
@@ -432,6 +461,24 @@ async function main() {
       const api404 = await fetch(`${base}/api/route-that-does-not-exist`);
       const api404Body = await api404.json().catch(() => ({}));
       check('未定义的 API 路由返回 JSON 404', api404.status === 404 && api404Body.error === 'Endpoint not found');
+
+      const live = await fetch(`${base}/api/health/live`);
+      const liveBody = await live.json().catch(() => ({}));
+      check('/api/health/live 存活探针不依赖数据库', live.status === 200 && liveBody.status === 'alive' && liveBody.version === serverPkg.version);
+
+      let lastLoginStatus = 0;
+      let lastRetryAfter = null;
+      for (let i = 0; i < 31; i += 1) {
+        const loginRes = await fetch(`${base}/api/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}',
+        });
+        lastLoginStatus = loginRes.status;
+        lastRetryAfter = loginRes.headers.get('retry-after');
+        await loginRes.arrayBuffer();
+      }
+      check('登录接口超过阈值后返回 429 与 Retry-After', lastLoginStatus === 429 && Number(lastRetryAfter) > 0, `status=${lastLoginStatus}`);
     } finally {
       // fetch() keeps HTTP/1.1 keep-alive sockets open; close them so the test exits promptly
       liveServer.closeAllConnections?.();

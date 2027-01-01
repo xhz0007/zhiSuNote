@@ -24,7 +24,7 @@
 - **Apache License 2.0**：允许企业完全自由商用、私有化部署和二次开发，具备专利授权保护，杜绝 AGPL/GPL 传染性开源约束。
 
 ### 2. 核心技术栈架构
-- **前端工作台**：React 18 + TypeScript + Vite + Tailwind CSS + Lucide Icons + Marked + KaTeX
+- **前端工作台**：React 18 + TypeScript + Vite + Tailwind CSS + Lucide Icons + Marked
 - **设计系统**：Design System 2.0（三层背景 tokens、标准中文字体族、8pt 网格呼吸感留白、极轻阴影、命令面板）
 - **后端服务**：Node.js 22 LTS + TypeScript + Express + Zod 严格数据校验
 - **数据持久化**：PostgreSQL 16.8（单一可靠数据源，GIN 全文倒排索引、外键严格级联约束）
@@ -46,7 +46,7 @@
 - **文件名与编码**：上传文件名自动修复 UTF-8 被误判为 Latin-1 的中文乱码；导出与下载统一使用 RFC 6266 / RFC 5987 的 `filename*=UTF-8''…` 响应头，中文文件名在 Chrome / Edge / Safari / Firefox 均不再变成 `%E6%B5%8B…`；ZIP 条目强制 `/` 分隔、启用 UTF-8 标志并按大小写不敏感规则去重（避免 Windows / macOS 解压时同名覆盖）。
 - **跨平台脚本**：备份/恢复统一由纯 Node 实现的 `scripts/backup.js` / `scripts/restore.js` 完成（`.sh` 与 `.ps1` 仅为薄包装），输出统一的 `.tar.gz` + `.sha256`；`.gitattributes` 保证 `.sh` 始终以 LF 检出，避免 Linux / macOS 上出现 `bash\r` 错误。
 - **前端自适应**：自动识别 macOS 与 Windows/Linux 显示 `⌘K` 或 `Ctrl+K`；剪贴板复制在非 HTTPS 的局域网 HTTP 部署下自动降级为 `execCommand('copy')`；Markdown 预览内置 XSS 清洗并自动为附件图片附加访问令牌。
-- **服务端健壮性**：支持 `SIGINT` / `SIGTERM` 优雅停机（Docker 与本地 Ctrl+C 均可），启动时自动加载仓库根目录或 `server/` 下的 `.env`，`STORAGE_DIR` 支持相对路径与 `~` 家目录写法。
+- **服务端健壮性**：支持 `SIGINT` / `SIGTERM` 优雅停机（Docker 与本地 Ctrl+C 均可），启动时自动加载仓库根目录或 `server/` 下的 `.env`，`STORAGE_DIR` 支持相对路径与 `~` 家目录写法；登录 / 注册接口按「客户端 IP + 路由」限流（`AUTH_RATE_LIMIT_*`，超限返回 `429` 与 `Retry-After`），仅在显式配置 `TRUST_PROXY` 时才信任 `X-Forwarded-For`；提供不依赖数据库的存活探针 `/api/health/live` 与带数据库延迟的就绪探针 `/api/health`。
 - **Web 性能与安全**：响应启用 gzip/deflate 压缩、隐藏 `X-Powered-By` 并附带 `X-Content-Type-Options` / `X-Frame-Options` / `Referrer-Policy` / `Permissions-Policy` 基线安全头；带内容哈希的静态资源使用 `Cache-Control: immutable` 长期缓存，SPA 入口 `no-cache` 保证发版立即生效；前端按路由懒加载（登录页与工作区独立分包）、Vite `manualChunks` 拆分 React 与 Markdown 依赖，首屏仅加载必要代码。
 
 ---
@@ -143,6 +143,9 @@
 | `DB_PASSWORD` | `notes_prod_pass_secure_987` | 数据库访问口令 |
 | `JWT_SECRET` | 32位以上随机字符串 | JWT 签名加密密钥 (生产环境务必替换) |
 | `JWT_EXPIRES_IN` | `7d` | 用户登录凭据过期周期 |
+| `TRUST_PROXY` | `false` | 仅在受信反向代理（Nginx / Ingress）之后设为 `1`（或跳数/受信网段），使 `req.ip` 使用 `X-Forwarded-For`；直连部署保持 `false` 防伪造 |
+| `AUTH_RATE_LIMIT_MAX` | `30` | 登录 / 注册接口在单个窗口内同一客户端 IP + 路由允许的最大请求数，超限返回 `429` 与 `Retry-After` |
+| `AUTH_RATE_LIMIT_WINDOW_MS` | `900000` | 登录 / 注册限流窗口（毫秒），默认 15 分钟 |
 | `STORAGE_DIR` | `/app/data/storage`（Docker）<br>`./data/storage`（原生） | 附件物理磁盘落盘目录；支持相对路径与 `~`，Windows 请使用 `D:/zhisu-data/storage` 或 `./data/storage` 之类的路径 |
 | `MAX_UPLOAD_SIZE_MB` | `100` | 单文件最大上传限制 (MB) |
 | `AZURE_AD_CLIENT_ID` | `<client-id-uuid>` | 微软 Entra ID 应用程序客户端 ID |
@@ -439,3 +442,11 @@ CLI 配置文件位于各系统标准目录：Windows `%APPDATA%\zhisu\config.js
 | Windows PowerShell 运行 `.ps1` 被禁止 | 默认执行策略限制 | `powershell -ExecutionPolicy Bypass -File scripts\backup.ps1` |
 | Docker 备份提示找不到 `docker` 命令 | Docker Desktop / Engine 未启动或未加入 PATH | 启动 Docker 后重试；`docker ps` 应能正常输出 |
 | 旧库在 Linux 上读不到 Windows 上传的附件 | 历史数据里 `storage_path` 使用反斜杠 | 启动时自动执行迁移 `012_normalize_storage_paths.sql`，无需手工处理 |
+
+---
+
+## 十一、参与贡献、安全与版本记录
+
+- **参与贡献**：开发环境搭建、代码规范、跨平台编码约定与 PR 检查清单见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+- **安全策略**：漏洞私密报告渠道、支持版本与安全设计要点见 [SECURITY.md](SECURITY.md)。
+- **更新日志**：版本变更历史见 [CHANGELOG.md](CHANGELOG.md)（当前版本 `1.1.0`）。

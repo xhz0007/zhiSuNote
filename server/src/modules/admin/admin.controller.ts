@@ -29,7 +29,7 @@ export async function listMembers(req: AuthenticatedRequest, res: Response) {
 
 const updateStatusSchema = z.object({
   status: z.enum(['active', 'disabled'], {
-    errorMap: () => ({ message: "Status must be either 'active' or 'disabled'" }),
+    error: "Status must be either 'active' or 'disabled'",
   }),
 });
 

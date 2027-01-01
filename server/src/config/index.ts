@@ -41,6 +41,20 @@ function resolveStorageDir(rawValue: string | undefined): string {
   return path.resolve(value);
 }
 
+function parseTrustProxy(rawValue: string | undefined): boolean | number | string {
+  const value = (rawValue || '').trim();
+  if (!value || value === 'false' || value === '0') return false;
+  if (value === 'true') return true;
+  if (/^\d+$/.test(value)) return Number(value);
+  // Express accepts comma-separated subnet / loopback expressions as well
+  return value;
+}
+
+function parsePositiveInt(rawValue: string | undefined, fallback: number): number {
+  const parsed = parseInt(rawValue || '', 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
 export const config = {
   appVersion: process.env.APP_VERSION || readPackageVersion(),
   port: parseInt(process.env.PORT || '3000', 10),
@@ -61,6 +75,14 @@ export const config = {
   storage: {
     dir: resolveStorageDir(process.env.STORAGE_DIR),
     maxUploadSizeMb: parseInt(process.env.MAX_UPLOAD_SIZE_MB || '50', 10),
+  },
+  security: {
+    // Only enable behind a trusted reverse proxy (Nginx / Ingress), otherwise clients could spoof X-Forwarded-For
+    trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
+    authRateLimit: {
+      windowMs: parsePositiveInt(process.env.AUTH_RATE_LIMIT_WINDOW_MS, 15 * 60 * 1000),
+      max: parsePositiveInt(process.env.AUTH_RATE_LIMIT_MAX, 30),
+    },
   },
   azureAd: {
     clientId: process.env.AZURE_AD_CLIENT_ID || '',

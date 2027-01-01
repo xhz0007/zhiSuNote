@@ -42,6 +42,9 @@ services:
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
       STORAGE_DIR: /app/data/storage
       MAX_UPLOAD_SIZE_MB: 100
+      # App runs behind the bundled Nginx reverse proxy
+      TRUST_PROXY: "1"
+      AUTH_RATE_LIMIT_MAX: ${AUTH_RATE_LIMIT_MAX:-30}
       AZURE_AD_CLIENT_ID: ${AZURE_AD_CLIENT_ID:-}
       AZURE_AD_CLIENT_SECRET: ${AZURE_AD_CLIENT_SECRET:-}
       AZURE_AD_TENANT_ID: ${AZURE_AD_TENANT_ID:-common}

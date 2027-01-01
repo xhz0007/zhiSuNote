@@ -8,6 +8,9 @@ import { config } from './config';
 
 export const app = express();
 
+// Respect X-Forwarded-For only when explicitly deployed behind a trusted proxy (see TRUST_PROXY)
+app.set('trust proxy', config.security.trustProxy);
+
 // Hide framework fingerprint and add baseline security headers for every response
 app.disable('x-powered-by');
 app.use((_req: Request, res: Response, next: NextFunction) => {
@@ -41,7 +44,17 @@ app.use((req: Request, _res: Response, next: NextFunction) => {
 import { authRouter } from './modules/auth/auth.routes';
 import { requireAuth, AuthenticatedRequest } from './middleware/auth';
 
-// Health check endpoint (Public)
+// Liveness probe (Public, never touches the database)
+app.get('/api/health/live', (_req: Request, res: Response) => {
+  return res.status(200).json({
+    status: 'alive',
+    uptime: process.uptime(),
+    timestamp: new Date().toISOString(),
+    version: config.appVersion,
+  });
+});
+
+// Readiness health check (Public, verifies database connectivity)
 app.get('/api/health', async (_req: Request, res: Response) => {
   try {
     const dbHealth = await checkDbHealth();

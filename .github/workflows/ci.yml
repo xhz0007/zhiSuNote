@@ -47,3 +47,29 @@ jobs:
 
       - name: Cross-platform verification (no database required)
         run: npm run test:cross-platform
+
+  docker-build:
+    name: Docker image build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build production image (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: zhisu:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Inspect image and verify entrypoint files
+        run: |
+          docker run --rm --entrypoint sh zhisu:ci -c "test -f /app/dist/index.js && test -f /app/public/index.html && test -d /app/dist/db/migrations && node -e \"require.resolve('compression')\" && echo 'image-ok'"

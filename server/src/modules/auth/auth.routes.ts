@@ -9,12 +9,13 @@ import {
   searchUsers,
 } from './auth.controller';
 import { requireAuth } from '../../middleware/auth';
+import { authRateLimiter } from '../../middleware/rateLimit';
 
 export const authRouter = Router();
 
-// Local auth routes
-authRouter.post('/register', register);
-authRouter.post('/login', login);
+// Local auth routes (brute-force protected)
+authRouter.post('/register', authRateLimiter, register);
+authRouter.post('/login', authRateLimiter, login);
 authRouter.get('/me', requireAuth, me);
 authRouter.get('/users', requireAuth, searchUsers);
 

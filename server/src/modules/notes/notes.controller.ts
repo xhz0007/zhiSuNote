@@ -170,10 +170,10 @@ const listNotesQuerySchema = z.object({
   tag: z.string().min(1).optional(),
   q: z.string().optional(),
   sortBy: z.enum(['updatedAt', 'createdAt', 'title'], {
-    errorMap: () => ({ message: 'Invalid sortBy parameter. Must be one of: updatedAt, createdAt, title' }),
+    error: 'Invalid sortBy parameter. Must be one of: updatedAt, createdAt, title',
   }).optional(),
   sortOrder: z.enum(['asc', 'desc'], {
-    errorMap: () => ({ message: 'Invalid sortOrder parameter. Must be one of: asc, desc' }),
+    error: 'Invalid sortOrder parameter. Must be one of: asc, desc',
   }).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
   offset: z.coerce.number().int().min(0).optional(),
@@ -317,7 +317,7 @@ const grantPermissionSchema = z.object({
   email: z.string().email().optional(),
   targetUserId: z.string().uuid().optional(),
   role: z.enum(['viewer', 'editor'], {
-    errorMap: () => ({ message: "Role must be either 'viewer' or 'editor'" }),
+    error: "Role must be either 'viewer' or 'editor'",
   }),
 });
 
