@@ -1,3 +1,4 @@
+import { validationError } from '../../lib/errors';
 import { Response } from 'express';
 import { z } from 'zod';
 import { AuthenticatedRequest } from '../../middleware/auth';
@@ -43,7 +44,7 @@ export async function createNotebook(req: AuthenticatedRequest, res: Response) {
   try {
     const parsed = createNotebookSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: 'Validation failed', details: parsed.error.format() });
+      return validationError(req, res, parsed.error);
     }
     const result = await notesService.createNotebook(req.user!.id, parsed.data);
     return res.status(201).json(result);
@@ -95,7 +96,7 @@ export async function createNote(req: AuthenticatedRequest, res: Response) {
   try {
     const parsed = createNoteSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: 'Validation failed', details: parsed.error.format() });
+      return validationError(req, res, parsed.error);
     }
     const result = await notesService.createNote(req.user!.id, parsed.data);
     return res.status(201).json(result);
@@ -117,7 +118,7 @@ export async function updateNote(req: AuthenticatedRequest, res: Response) {
   try {
     const parsed = updateNoteSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: 'Validation failed', details: parsed.error.format() });
+      return validationError(req, res, parsed.error);
     }
     const result = await notesService.updateNote(req.user!.id, String(req.params.id), parsed.data);
     return res.status(200).json(result);
@@ -189,10 +190,7 @@ export async function listNotes(req: AuthenticatedRequest, res: Response) {
   try {
     const parsed = listNotesQuerySchema.safeParse(req.query);
     if (!parsed.success) {
-      return res.status(400).json({
-        error: 'Validation failed',
-        details: parsed.error.format(),
-      });
+      return validationError(req, res, parsed.error);
     }
 
     const {
@@ -326,7 +324,7 @@ export async function grantNotePermission(req: AuthenticatedRequest, res: Respon
     const noteId = String(req.params.id);
     const parsed = grantPermissionSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: 'Validation failed', details: parsed.error.format() });
+      return validationError(req, res, parsed.error);
     }
     const result = await notesService.grantNotePermission(req.user!.id, noteId, parsed.data);
     return res.status(200).json(result);
@@ -426,7 +424,7 @@ export async function batchTrashNotes(req: AuthenticatedRequest, res: Response) 
   try {
     const parsed = batchTrashSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: 'Validation failed', details: parsed.error.format() });
+      return validationError(req, res, parsed.error);
     }
     const result = await notesService.batchTrashNotes(req.user!.id, parsed.data.noteIds);
     return res.status(200).json(result);
@@ -445,7 +443,7 @@ export async function batchTagNotes(req: AuthenticatedRequest, res: Response) {
   try {
     const parsed = batchTagSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: 'Validation failed', details: parsed.error.format() });
+      return validationError(req, res, parsed.error);
     }
     const result = await notesService.batchTagNotes(
       req.user!.id,
@@ -468,7 +466,7 @@ export async function batchMoveNotes(req: AuthenticatedRequest, res: Response) {
   try {
     const parsed = batchMoveSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: 'Validation failed', details: parsed.error.format() });
+      return validationError(req, res, parsed.error);
     }
     const result = await notesService.batchMoveNotes(
       req.user!.id,

@@ -1,5 +1,8 @@
 import { Pool } from 'pg';
 import { config } from '../config';
+import { logger } from '../lib/logger';
+
+const dbLogger = logger.child({ component: 'postgres' });
 
 export const pool = new Pool({
   host: config.db.host,
@@ -8,14 +11,30 @@ export const pool = new Pool({
   user: config.db.user,
   password: config.db.password,
   ssl: config.db.ssl,
-  max: 20,
-  idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 5000,
+  application_name: 'zhisu-server',
+  max: config.db.poolMax,
+  idleTimeoutMillis: config.db.idleTimeoutMs,
+  connectionTimeoutMillis: config.db.connectionTimeoutMs,
+  statement_timeout: config.db.statementTimeoutMs,
 });
 
 pool.on('error', (err) => {
-  console.error('[PostgreSQL] Unexpected pool client error:', err.message);
+  dbLogger.error('pool_client_error', { error: err.message });
 });
+
+export interface PoolStats {
+  totalCount: number;
+  idleCount: number;
+  waitingCount: number;
+}
+
+export function getPoolStats(): PoolStats {
+  return {
+    totalCount: pool.totalCount,
+    idleCount: pool.idleCount,
+    waitingCount: pool.waitingCount,
+  };
+}
 
 export async function checkDbHealth(): Promise<{ status: string; latencyMs: number }> {
   const start = Date.now();

@@ -1,0 +1,811 @@
+openapi: 3.0.3
+info:
+  title: Zhisu (知序) Enterprise Knowledge Base API
+  version: 1.2.0
+  description: |
+    知序（Zhisu）企业知识库 HTTP API 契约。
+
+    - 鉴权：除公开端点外均需 `Authorization: Bearer <JWT>`（部分下载/附件端点也接受 `?token=<JWT>`）。
+    - 追踪：所有响应均返回 `X-Request-Id`；请求可自带同名请求头，服务端会原样回显并在错误响应中返回 `requestId`。
+    - 错误统一结构：`{ "error": "human readable message", "code": "STABLE_ERROR_CODE", "requestId": "..." }`，
+      校验失败时附带 `details`。
+    - 限流：登录/注册与通用 API 均按客户端 IP 限流，响应头包含 `RateLimit-Limit` / `RateLimit-Remaining` /
+      `RateLimit-Reset`，超限返回 `429` 与 `Retry-After`。
+  license:
+    name: Apache-2.0
+    url: https://www.apache.org/licenses/LICENSE-2.0
+servers:
+  - url: http://localhost:3000
+    description: Local development / docker compose
+tags:
+  - name: 运维
+    description: 健康检查、指标与接口契约
+  - name: 认证
+    description: 注册、登录与当前用户
+  - name: 笔记本
+    description: Notebook 管理
+  - name: 笔记
+    description: Note 查询、编辑与版本
+  - name: 标签与附件
+    description: 标签、附件上传下载
+  - name: Agent API
+    description: 面向编码智能体（Claude Code / Codex / MCP）的只读知识库接口
+security:
+  - bearerAuth: []
+paths:
+  /api/health/live:
+    get:
+      tags: [运维]
+      summary: 存活探针（不访问数据库）
+      security: []
+      responses:
+        '200':
+          description: 进程存活
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: alive }
+                  uptime: { type: number, example: 123.45 }
+                  timestamp: { type: string, format: date-time }
+                  version: { type: string, example: 1.2.0 }
+  /api/health:
+    get:
+      tags: [运维]
+      summary: 就绪探针（校验数据库连通性）
+      security: []
+      responses:
+        '200':
+          description: 服务与数据库均健康
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: healthy }
+                  version: { type: string }
+                  environment: { type: string }
+                  runtime:
+                    type: object
+                    properties:
+                      node: { type: string }
+                      platform: { type: string }
+                      arch: { type: string }
+                  services:
+                    type: object
+                    properties:
+                      database:
+                        type: object
+                        properties:
+                          status: { type: string, example: healthy }
+                          latencyMs: { type: integer }
+                          pool:
+                            type: object
+                            properties:
+                              totalCount: { type: integer }
+                              idleCount: { type: integer }
+                              waitingCount: { type: integer }
+        '503':
+          description: 数据库不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /api/metrics:
+    get:
+      tags: [运维]
+      summary: Prometheus 指标（需 METRICS_TOKEN）
+      description: 未配置 METRICS_TOKEN 时返回 404 `METRICS_DISABLED`；令牌错误返回 401 `METRICS_UNAUTHORIZED`。
+      security:
+        - metricsBearer: []
+      responses:
+        '200':
+          description: Prometheus text exposition 格式
+          content:
+            text/plain:
+              schema: { type: string }
+        '401':
+          description: 指标令牌无效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: 指标端点未启用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /api/openapi.yaml:
+    get:
+      tags: [运维]
+      summary: 本 OpenAPI 契约
+      security: []
+      responses:
+        '200':
+          description: OpenAPI YAML 文档
+          content:
+            application/yaml:
+              schema: { type: string }
+  /api/auth/register:
+    post:
+      tags: [认证]
+      summary: 注册本地账号
+      description: 密码至少 8 位、最多 72 位，需同时包含字母和数字。注册后自动创建个人组织与默认工作空间。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, displayName]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, minLength: 8, maxLength: 72 }
+                displayName: { type: string, maxLength: 100 }
+      responses:
+        '201':
+          description: 注册成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResult' }
+        '400':
+          description: 参数校验失败
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ValidationError' }
+        '409':
+          description: 邮箱已注册（code=EMAIL_ALREADY_EXISTS）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /api/auth/login:
+    post:
+      tags: [认证]
+      summary: 本地账号登录
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        '200':
+          description: 登录成功，返回 JWT
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResult' }
+        '400':
+          description: 参数校验失败
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ValidationError' }
+        '401':
+          description: 邮箱或密码错误（code=INVALID_CREDENTIALS）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+        '403':
+          description: 账号被禁用（code=ACCOUNT_DISABLED）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /api/auth/me:
+    get:
+      tags: [认证]
+      summary: 当前登录用户、组织与工作空间
+      responses:
+        '200':
+          description: 用户档案
+          content:
+            application/json:
+              schema: { type: object }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/notebooks:
+    get:
+      tags: [笔记本]
+      summary: 笔记本列表
+      parameters:
+        - name: workspaceId
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 笔记本数组
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Notebook' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [笔记本]
+      summary: 新建笔记本
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [workspaceId, name]
+              properties:
+                workspaceId: { type: string, format: uuid }
+                name: { type: string, maxLength: 255 }
+                description: { type: string }
+                parentId: { type: string, format: uuid }
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Notebook' }
+        '400':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ValidationError' }
+  /api/notebooks/{id}:
+    parameters:
+      - $ref: '#/components/parameters/IdPath'
+    get:
+      tags: [笔记本]
+      summary: 笔记本详情
+      responses:
+        '200':
+          description: 笔记本
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Notebook' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [笔记本]
+      summary: 更新笔记本
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        '200':
+          description: 更新后的笔记本
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Notebook' }
+    delete:
+      tags: [笔记本]
+      summary: 删除笔记本
+      responses:
+        '200':
+          description: 删除结果
+          content:
+            application/json:
+              schema: { type: object }
+  /api/notebooks/{id}/export/zip:
+    get:
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      tags: [笔记本]
+      summary: 导出笔记本为 ZIP（Markdown + 附件）
+      responses:
+        '200':
+          description: ZIP 归档
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+  /api/notebooks/{notebookId}/notes:
+    get:
+      tags: [笔记]
+      summary: 某笔记本下的笔记列表
+      parameters:
+        - name: notebookId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: 分页笔记列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NoteList' }
+  /api/notes:
+    get:
+      tags: [笔记]
+      summary: 查询笔记（分页、筛选、排序）
+      parameters:
+        - name: notebookId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: tag
+          in: query
+          schema: { type: string }
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: sortBy
+          in: query
+          schema: { type: string, enum: [updatedAt, createdAt, title] }
+        - name: sortOrder
+          in: query
+          schema: { type: string, enum: [asc, desc] }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+        - name: includeTrashed
+          in: query
+          schema: { type: string, enum: ['true', 'false'] }
+        - name: isPinned
+          in: query
+          schema: { type: string, enum: ['true', 'false'] }
+        - name: isFavorite
+          in: query
+          schema: { type: string, enum: ['true', 'false'] }
+      responses:
+        '200':
+          description: 分页笔记列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NoteList' }
+        '400':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ValidationError' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [笔记]
+      summary: 新建笔记
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [notebookId, title]
+              properties:
+                notebookId: { type: string, format: uuid }
+                title: { type: string, maxLength: 500 }
+                content: { type: string }
+                contentFormat: { type: string, enum: [markdown, html] }
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Note' }
+        '400':
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ValidationError' }
+  /api/notes/search:
+    get:
+      tags: [笔记]
+      summary: 全文检索笔记
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: workspaceId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: tag
+          in: query
+          schema: { type: string }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: 搜索结果
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NoteList' }
+  /api/notes/{id}:
+    parameters:
+      - $ref: '#/components/parameters/IdPath'
+    get:
+      tags: [笔记]
+      summary: 笔记详情
+      responses:
+        '200':
+          description: 笔记
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Note' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [笔记]
+      summary: 更新笔记（自动生成版本快照）
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string, maxLength: 500 }
+                content: { type: string }
+                notebookId: { type: string, format: uuid }
+                isPinned: { type: boolean }
+                isFavorite: { type: boolean }
+      responses:
+        '200':
+          description: 更新后的笔记
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Note' }
+    delete:
+      tags: [笔记]
+      summary: 移入回收站
+      responses:
+        '200':
+          description: 操作结果
+          content:
+            application/json:
+              schema: { type: object }
+  /api/notes/{id}/versions:
+    get:
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      tags: [笔记]
+      summary: 版本历史列表
+      responses:
+        '200':
+          description: 版本数组
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { type: object }
+  /api/notes/{id}/comments:
+    parameters:
+      - $ref: '#/components/parameters/IdPath'
+    get:
+      tags: [笔记]
+      summary: 评论列表
+      responses:
+        '200':
+          description: 评论数组
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { type: object }
+    post:
+      tags: [笔记]
+      summary: 发表评论
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content: { type: string }
+      responses:
+        '201':
+          description: 评论已创建
+          content:
+            application/json:
+              schema: { type: object }
+  /api/notes/{id}/attachments:
+    parameters:
+      - $ref: '#/components/parameters/IdPath'
+    get:
+      tags: [标签与附件]
+      summary: 笔记附件列表
+      responses:
+        '200':
+          description: 附件数组
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Attachment' }
+    post:
+      tags: [标签与附件]
+      summary: 上传附件（multipart/form-data，字段名 file）
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        '201':
+          description: 上传成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Attachment' }
+        '413':
+          description: 文件超过 MAX_UPLOAD_SIZE_MB（code=UPLOAD_TOO_LARGE）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+  /api/attachments/{id}:
+    get:
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      tags: [标签与附件]
+      summary: 下载附件（RFC 5987 文件名，支持 ?token= 鉴权）
+      responses:
+        '200':
+          description: 附件内容，带 Content-Disposition
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      tags: [标签与附件]
+      summary: 删除附件
+      responses:
+        '200':
+          description: 删除结果
+          content:
+            application/json:
+              schema: { type: object }
+  /api/tags:
+    get:
+      tags: [标签与附件]
+      summary: 标签列表
+      responses:
+        '200':
+          description: 标签数组
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Tag' }
+    post:
+      tags: [标签与附件]
+      summary: 创建标签
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 100 }
+                color: { type: string, maxLength: 50 }
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Tag' }
+  /api/agent/v1/notebooks:
+    get:
+      tags: [Agent API]
+      summary: 智能体可见的笔记本列表
+      responses:
+        '200':
+          description: 笔记本摘要数组
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: string }
+                    name: { type: string }
+                    description: { type: string }
+                    noteCount: { type: integer }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/agent/v1/search:
+    get:
+      tags: [Agent API]
+      summary: 智能体检索笔记
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: notebookId
+          in: query
+          schema: { type: string }
+        - name: tag
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 20 }
+      responses:
+        '200':
+          description: 检索结果数组
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: string }
+                    title: { type: string }
+                    notebookName: { type: string }
+                    tags: { type: array, items: { type: string } }
+                    snippet: { type: string }
+                    updatedAt: { type: string, format: date-time }
+  /api/agent/v1/notes/{id}:
+    get:
+      tags: [Agent API]
+      summary: 获取单篇笔记（Markdown）
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: 笔记详情
+          content:
+            application/json:
+              schema: { type: object }
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/agent/v1/context/pack:
+    get:
+      tags: [Agent API]
+      summary: 生成可注入大模型的上下文包
+      parameters:
+        - name: notebookId
+          in: query
+          schema: { type: string }
+        - name: tag
+          in: query
+          schema: { type: string }
+        - name: ids
+          in: query
+          schema: { type: string, description: 逗号分隔的笔记 ID }
+        - name: maxChars
+          in: query
+          schema: { type: integer }
+      responses:
+        '200':
+          description: 上下文包
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  markdown: { type: string }
+                  meta:
+                    type: object
+                    properties:
+                      noteCount: { type: integer }
+                      charCount: { type: integer }
+                      truncated: { type: boolean }
+                      omittedCount: { type: integer }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    metricsBearer:
+      type: http
+      scheme: bearer
+      description: METRICS_TOKEN 中配置的指标抓取令牌
+  parameters:
+    IdPath:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    Offset:
+      name: offset
+      in: query
+      schema: { type: integer, minimum: 0, default: 0 }
+  responses:
+    Unauthorized:
+      description: 未认证或令牌无效（code=UNAUTHORIZED / INVALID_TOKEN / TOKEN_EXPIRED）
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    NotFound:
+      description: 资源不存在（code=NOT_FOUND）
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    RateLimited:
+      description: 请求过于频繁
+      headers:
+        Retry-After:
+          schema: { type: integer }
+          description: 建议重试等待秒数
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+  schemas:
+    ApiError:
+      type: object
+      required: [error, code]
+      properties:
+        error: { type: string, description: 面向人类可读的错误信息 }
+        code:
+          type: string
+          description: 稳定错误码，例如 VALIDATION_ERROR / INVALID_JSON / TOO_MANY_REQUESTS / INTERNAL_ERROR
+        details: { description: 可选的结构化细节 }
+        requestId: { type: string, description: 与 X-Request-Id 一致的请求追踪 ID }
+    ValidationError:
+      type: object
+      required: [error, code, details]
+      properties:
+        error: { type: string }
+        code: { type: string, example: VALIDATION_ERROR }
+        details: { type: object }
+        requestId: { type: string }
+    AuthResult:
+      type: object
+      properties:
+        token: { type: string, description: JWT（HS256，含 iss=zhisu / aud=zhisu-api） }
+        user:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            email: { type: string }
+            displayName: { type: string }
+            defaultOrgId: { type: string, format: uuid }
+            defaultWorkspaceId: { type: string, format: uuid }
+    Notebook:
+      type: object
+      additionalProperties: true
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: string }
+        workspaceId: { type: string, format: uuid }
+    Note:
+      type: object
+      additionalProperties: true
+      properties:
+        id: { type: string, format: uuid }
+        notebookId: { type: string, format: uuid }
+        title: { type: string }
+        content: { type: string }
+        updatedAt: { type: string, format: date-time }
+    NoteList:
+      type: object
+      properties:
+        notes:
+          type: array
+          items: { $ref: '#/components/schemas/Note' }
+        total: { type: integer }
+        limit: { type: integer }
+        offset: { type: integer }
+    Tag:
+      type: object
+      additionalProperties: true
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        color: { type: string }
+    Attachment:
+      type: object
+      additionalProperties: true
+      properties:
+        id: { type: string, format: uuid }
+        filename: { type: string }
+        size: { type: integer }
+        mimeType: { type: string }

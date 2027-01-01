@@ -1,3 +1,4 @@
+import { validationError } from '../../lib/errors';
 import { Response } from 'express';
 import { z } from 'zod';
 import { AuthenticatedRequest } from '../../middleware/auth';
@@ -44,7 +45,7 @@ export async function createTemplate(req: AuthenticatedRequest, res: Response) {
   try {
     const parsed = createTemplateSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: 'Validation failed', details: parsed.error.format() });
+      return validationError(req, res, parsed.error);
     }
     const template = await templatesService.createTemplate(req.user!.id, parsed.data);
     return res.status(201).json(template);
@@ -71,7 +72,7 @@ export async function instantiateTemplate(req: AuthenticatedRequest, res: Respon
   try {
     const parsed = instantiateSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: 'Validation failed', details: parsed.error.format() });
+      return validationError(req, res, parsed.error);
     }
     const newNote = await templatesService.instantiateTemplate(
       req.user!.id,

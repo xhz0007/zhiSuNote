@@ -466,6 +466,41 @@ async function main() {
       const liveBody = await live.json().catch(() => ({}));
       check('/api/health/live 存活探针不依赖数据库', live.status === 200 && liveBody.status === 'alive' && liveBody.version === serverPkg.version);
 
+      const csp = home.headers.get('content-security-policy') || '';
+      check('首页下发严格 CSP 且纯 HTTP 下不下发 HSTS', csp.includes("default-src 'self'") && csp.includes("object-src 'none'") && csp.includes("frame-ancestors 'self'") && !home.headers.get('strict-transport-security'), csp.slice(0, 80));
+
+      const customIdRes = await fetch(`${base}/api/health/live`, { headers: { 'X-Request-Id': 'verify-req-0001' } });
+      const customIdBody = await customIdRes.json();
+      check('请求 ID 透传：客户端 X-Request-Id 原样回显', customIdRes.headers.get('x-request-id') === 'verify-req-0001' && customIdBody.status === 'alive');
+      const generatedIdRes = await fetch(`${base}/api/health/live`);
+      check('请求 ID 生成：未提供时自动生成 UUID', /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(generatedIdRes.headers.get('x-request-id') || ''));
+
+      const badJson = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"email":' });
+      const badJsonBody = await badJson.json().catch(() => ({}));
+      check('畸形 JSON 返回 400 INVALID_JSON 且携带 code/requestId', badJson.status === 400 && badJsonBody.code === 'INVALID_JSON' && Boolean(badJsonBody.requestId) && badJsonBody.requestId === badJson.headers.get('x-request-id'), JSON.stringify(badJsonBody).slice(0, 160));
+
+      const weakPwd = await fetch(`${base}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'weak@example.com', password: 'abc', displayName: 'Weak' }) });
+      const weakPwdBody = await weakPwd.json().catch(() => ({}));
+      check('注册接口执行密码策略并返回 VALIDATION_ERROR', weakPwd.status === 400 && weakPwdBody.code === 'VALIDATION_ERROR' && /8/.test(weakPwdBody.error || '') && Boolean(weakPwdBody.details), JSON.stringify(weakPwdBody).slice(0, 160));
+
+      check('404 响应包含稳定 code 与 requestId', api404Body.code === 'NOT_FOUND' && Boolean(api404Body.requestId) && api404Body.requestId === api404.headers.get('x-request-id'));
+
+      const evilCors = await fetch(`${base}/api/health/live`, { headers: { Origin: 'https://evil.example' } });
+      check('跨域白名单外来源不返回 CORS 允许头', serverConfig.security.corsOrigins.includes('*') || !evilCors.headers.get('access-control-allow-origin'), String(evilCors.headers.get('access-control-allow-origin')));
+      if (!serverConfig.isProduction && !serverConfig.security.corsOrigins.length) {
+        const devCors = await fetch(`${base}/api/health/live`, { headers: { Origin: 'http://localhost:5173' } });
+        check('开发模式下本地 Vite 源被 CORS 白名单放行', devCors.headers.get('access-control-allow-origin') === 'http://localhost:5173');
+      }
+
+      const metricsLive = await fetch(`${base}/api/metrics`);
+      const metricsLiveBody = await metricsLive.json().catch(() => ({}));
+      const expectDisabled = !serverConfig.security.metricsToken;
+      check('运行期 /api/metrics 受 METRICS_TOKEN 保护（未配置则 404 关闭）', expectDisabled ? metricsLive.status === 404 && metricsLiveBody.code === 'METRICS_DISABLED' : metricsLive.status === 401 && metricsLiveBody.code === 'METRICS_UNAUTHORIZED', `status=${metricsLive.status}`);
+
+      const specRes = await fetch(`${base}/api/openapi.yaml`);
+      const specText = await specRes.text();
+      check('运行期 /api/openapi.yaml 提供 OpenAPI 3 契约', specRes.status === 200 && (specRes.headers.get('content-type') || '').includes('yaml') && specText.includes('openapi: 3.0.3') && specText.includes('/api/agent/v1/search'), `status=${specRes.status}`);
+
       let lastLoginStatus = 0;
       let lastRetryAfter = null;
       for (let i = 0; i < 31; i += 1) {
@@ -484,6 +519,238 @@ async function main() {
       liveServer.closeAllConnections?.();
       await new Promise((resolve) => liveServer.close(resolve));
     }
+
+    // ---------------------------------------------------------------
+    section('8. 企业级能力：日志脱敏 / 配置校验 / 错误契约 / JWT / 指标 / OpenAPI');
+    // ---------------------------------------------------------------
+    const loggerMod = require(path.join(serverDist, 'lib', 'logger.js'));
+    const captured = [];
+    const testLogger = loggerMod.createLogger({
+      level: 'debug',
+      format: 'json',
+      stream: { write: (line) => captured.push(line) },
+      version: '1.2.0',
+    });
+    testLogger.info('user_login', {
+      requestId: 'req-1',
+      password: 'p@ssw0rd!',
+      token: 'abc.def.ghi',
+      authorization: 'Bearer xyz',
+      path: '/api/attachments/1?token=SECRET123&x=1',
+      nested: { apiKey: 'k-123' },
+    });
+    testLogger.child({ component: 'unit' }).error('boom', new Error('something failed'));
+    const parsedLogs = captured.map((line) => JSON.parse(line));
+    const infoLog = parsedLogs[0] || {};
+    check(
+      '结构化 JSON 日志包含 time/level/service/msg 字段',
+      infoLog.time && infoLog.level === 'info' && infoLog.service === 'zhisu-server' && infoLog.msg === 'user_login' && infoLog.requestId === 'req-1',
+      JSON.stringify(infoLog).slice(0, 200)
+    );
+    check(
+      '日志对密码/令牌/Authorization/嵌套 apiKey 全部脱敏',
+      infoLog.password === '[REDACTED]' && infoLog.token === '[REDACTED]' && infoLog.authorization === '[REDACTED]' && infoLog.nested?.apiKey === '[REDACTED]'
+    );
+    check('日志对 URL 查询串中的 token 脱敏', String(infoLog.path).includes('token=[REDACTED]') && !String(infoLog.path).includes('SECRET123'));
+    const errLog = parsedLogs[1] || {};
+    check(
+      '子日志器继承绑定字段并序列化错误对象',
+      errLog.component === 'unit' && errLog.level === 'error' && errLog.err?.name === 'Error' && typeof errLog.err?.message === 'string'
+    );
+    check(
+      'logger 支持级别过滤',
+      (() => {
+        const sink = [];
+        const warnOnly = loggerMod.createLogger({ level: 'warn', format: 'json', stream: { write: (l) => sink.push(l) } });
+        warnOnly.info('hidden');
+        warnOnly.warn('shown');
+        return sink.length === 1 && JSON.parse(sink[0]).msg === 'shown';
+      })()
+    );
+    check(
+      'logger 支持 pretty 格式输出',
+      (() => {
+        const sink = [];
+        const pretty = loggerMod.createLogger({ level: 'info', format: 'pretty', color: false, stream: { write: (l) => sink.push(l) } });
+        pretty.info('hello', { a: 1 });
+        return sink.length === 1 && sink[0].includes('INFO') && sink[0].includes('hello') && sink[0].includes('a=1');
+      })()
+    );
+
+    // Configuration validation rules (pure function, no process env mutation)
+    const configMod = require(path.join(serverDist, 'config', 'index.js'));
+    const prodStrong = {
+      NODE_ENV: 'production',
+      PORT: '3000',
+      DB_PORT: '5432',
+      JWT_SECRET: 'x'.repeat(48),
+      DB_PASSWORD: 'a-strong-db-password',
+    };
+    check(
+      'validateEnv: 生产环境默认 JWT_SECRET 被拒绝',
+      configMod.validateEnv({ ...prodStrong, JWT_SECRET: 'super_secret_jwt_signing_key_replace_in_production_min32chars' }).errors.some((e) => e.key === 'JWT_SECRET')
+    );
+    check('validateEnv: 生产环境 JWT_SECRET 过短被拒绝', configMod.validateEnv({ ...prodStrong, JWT_SECRET: 'short' }).errors.some((e) => e.key === 'JWT_SECRET'));
+    check(
+      'validateEnv: 生产环境默认数据库口令被拒绝',
+      configMod.validateEnv({ ...prodStrong, DB_PASSWORD: 'notes_dev_pass_secure_123' }).errors.some((e) => e.key === 'DB_PASSWORD')
+    );
+    check(
+      'validateEnv: ALLOW_INSECURE_DEFAULTS=true 仅降级为警告（本地编排）',
+      (() => {
+        const r = configMod.validateEnv({ ...prodStrong, JWT_SECRET: '', DB_PASSWORD: '', ALLOW_INSECURE_DEFAULTS: 'true' });
+        return r.errors.length === 0 && r.warnings.some((w) => w.key === 'JWT_SECRET') && r.warnings.some((w) => w.key === 'DB_PASSWORD');
+      })()
+    );
+    check('validateEnv: 强密钥生产配置无错误', configMod.validateEnv(prodStrong).errors.length === 0);
+    check('validateEnv: 非法 PORT / DB_PORT 被识别为错误', configMod.validateEnv({ ...prodStrong, PORT: 'abc', DB_PORT: '99999' }).errors.length >= 2);
+    check('validateEnv: 开发环境默认值不阻塞启动', configMod.validateEnv({ NODE_ENV: 'development' }).errors.length === 0);
+
+    // Error model
+    const errorsMod = require(path.join(serverDist, 'lib', 'errors.js'));
+    const appErr = new errorsMod.AppError(409, 'CONFLICT_X', 'conflict happened', { details: { a: 1 } });
+    check(
+      'AppError 保留状态码 / 错误码 / 详情',
+      errorsMod.normalizeError(appErr).status === 409 && errorsMod.normalizeError(appErr).code === 'CONFLICT_X' && errorsMod.normalizeError(appErr).details?.a === 1
+    );
+    check(
+      '畸形 JSON 请求体归一化为 400 INVALID_JSON',
+      errorsMod.normalizeError(Object.assign(new SyntaxError('Unexpected token'), { status: 400, body: {} })).code === 'INVALID_JSON'
+    );
+    check(
+      '上传超限归一化为 413 UPLOAD_TOO_LARGE',
+      (() => {
+        const r = errorsMod.normalizeError(Object.assign(new Error('File too large'), { name: 'MulterError', code: 'LIMIT_FILE_SIZE' }));
+        return r.status === 413 && r.code === 'UPLOAD_TOO_LARGE';
+      })()
+    );
+    const unknownErr = errorsMod.normalizeError(new Error('db connection string leaked'));
+    check('未知异常归一化为 500 INTERNAL_ERROR 且不暴露内部信息', unknownErr.status === 500 && unknownErr.code === 'INTERNAL_ERROR' && unknownErr.expose === false);
+
+    // JWT hardening
+    const serverRequire = createRequire(path.join(ROOT, 'server', 'package.json'));
+    const jwtLib = serverRequire('jsonwebtoken');
+    const authServiceMod = require(path.join(serverDist, 'modules', 'auth', 'auth.service.js'));
+    const sampleToken = authServiceMod.generateToken({ id: '11111111-1111-1111-1111-111111111111', email: 'alice@example.com', displayName: 'Alice' });
+    const tokenHeader = JSON.parse(Buffer.from(sampleToken.split('.')[0], 'base64url').toString('utf8'));
+    const tokenClaims = JSON.parse(Buffer.from(sampleToken.split('.')[1], 'base64url').toString('utf8'));
+    check(
+      'JWT 固定 HS256 并携带 iss / aud / jti',
+      tokenHeader.alg === 'HS256' && tokenClaims.iss === serverConfig.jwt.issuer && tokenClaims.aud === serverConfig.jwt.audience && Boolean(tokenClaims.jti),
+      JSON.stringify({ alg: tokenHeader.alg, iss: tokenClaims.iss, aud: tokenClaims.aud })
+    );
+    const jwtVerified = jwtLib.verify(sampleToken, serverConfig.jwt.secret, { algorithms: ['HS256'], issuer: serverConfig.jwt.issuer, audience: serverConfig.jwt.audience });
+    let wrongIssuerRejected = false;
+    try {
+      jwtLib.verify(sampleToken, serverConfig.jwt.secret, { issuer: 'another-issuer' });
+    } catch {
+      wrongIssuerRejected = true;
+    }
+    check('JWT 校验要求 issuer 与 audience 匹配', jwtVerified.sub === '11111111-1111-1111-1111-111111111111' && wrongIssuerRejected);
+    const authMiddlewareSrc = fs.readFileSync(path.join(ROOT, 'server', 'src', 'middleware', 'auth.ts'), 'utf8');
+    check(
+      '鉴权中间件固定算法/签发者/受众并返回稳定错误码',
+      authMiddlewareSrc.includes("algorithms: ['HS256']") && authMiddlewareSrc.includes('issuer: config.jwt.issuer') && authMiddlewareSrc.includes('TOKEN_EXPIRED') && authMiddlewareSrc.includes('ACCOUNT_DISABLED')
+    );
+    const authServiceSrc = fs.readFileSync(path.join(ROOT, 'server', 'src', 'modules', 'auth', 'auth.service.ts'), 'utf8');
+    check('登录失败写入 AUTH_FAILED 审计并记录来源 IP', authServiceSrc.includes("action: 'AUTH_FAILED'") && authServiceSrc.includes('ipAddress: context?.ip'));
+    const migrateSrc = fs.readFileSync(path.join(ROOT, 'server', 'src', 'db', 'migrate.ts'), 'utf8');
+    check('迁移执行器使用咨询锁与校验和漂移检测', migrateSrc.includes('pg_advisory_lock') && migrateSrc.includes('pg_advisory_unlock') && migrateSrc.includes('checksum mismatch'));
+    const indexSrc = fs.readFileSync(path.join(ROOT, 'server', 'src', 'index.ts'), 'utf8');
+    check('启动流程先校验配置并注册未捕获异常处理', indexSrc.includes('validateEnv(process.env)') && indexSrc.includes("process.on('uncaughtException'") && indexSrc.includes("process.on('unhandledRejection'") && indexSrc.includes('server.keepAliveTimeout'));
+
+    // Database pool stats (no live connection required)
+    const dbMod = require(path.join(serverDist, 'db', 'index.js'));
+    const poolStats = dbMod.getPoolStats();
+    check('数据库连接池统计可读取 (total/idle/waiting)', typeof poolStats.totalCount === 'number' && typeof poolStats.idleCount === 'number' && typeof poolStats.waitingCount === 'number');
+
+    // Metrics registry & handler
+    const metricsMod = require(path.join(serverDist, 'lib', 'metrics.js'));
+    metricsMod.resetMetrics();
+    metricsMod.observeHttpRequest({ method: 'GET', route: '/api/unit-test', statusCode: 200, durationMs: 12 });
+    metricsMod.observeHttpRequest({ method: 'GET', route: '/api/unit-test', statusCode: 500, durationMs: 250 });
+    const exposition = metricsMod.renderMetrics();
+    check(
+      'Prometheus 指标包含计数器/直方图/进程/连接池/构建信息',
+      exposition.includes('zhisu_http_requests_total{method="GET",route="/api/unit-test",status="200"} 1') &&
+        exposition.includes('zhisu_http_request_duration_seconds_bucket') &&
+        exposition.includes('zhisu_http_request_duration_seconds_sum') &&
+        exposition.includes('zhisu_process_resident_memory_bytes') &&
+        exposition.includes('zhisu_db_pool_clients{state="total"}') &&
+        exposition.includes('zhisu_build_info') &&
+        exposition.includes('zhisu_http_inflight_requests')
+    );
+    check('直方图 +Inf 桶等于总请求次数', exposition.includes('le="+Inf"} 2') && exposition.includes('zhisu_http_request_duration_seconds_count{method="GET",route="/api/unit-test"} 2'));
+    const callMetrics = (handler, authHeader) => {
+      const out = { statusCode: 0, headers: {}, body: '' };
+      const res = {
+        setHeader(name, value) {
+          out.headers[name.toLowerCase()] = String(value);
+        },
+        status(code) {
+          out.statusCode = code;
+          return this;
+        },
+        json(payload) {
+          out.body = JSON.stringify(payload);
+          return this;
+        },
+        send(body) {
+          out.body = String(body);
+          return this;
+        },
+      };
+      handler({ headers: authHeader ? { authorization: authHeader } : {}, id: 'metrics-test' }, res);
+      return out;
+    };
+    const disabledMetrics = callMetrics(metricsMod.createMetricsHandler(''), 'Bearer anything');
+    check('METRICS_TOKEN 未配置时指标端点返回 404 METRICS_DISABLED', disabledMetrics.statusCode === 404 && JSON.parse(disabledMetrics.body).code === 'METRICS_DISABLED');
+    const noAuthMetrics = callMetrics(metricsMod.createMetricsHandler('metrics-secret-token'), null);
+    const wrongAuthMetrics = callMetrics(metricsMod.createMetricsHandler('metrics-secret-token'), 'Bearer wrong');
+    check(
+      '指标端点缺少或错误令牌时返回 401 并带 WWW-Authenticate',
+      noAuthMetrics.statusCode === 401 && wrongAuthMetrics.statusCode === 401 && noAuthMetrics.headers['www-authenticate']?.includes('Bearer')
+    );
+    const okMetrics = callMetrics(metricsMod.createMetricsHandler('metrics-secret-token'), 'Bearer metrics-secret-token');
+    check(
+      '指标端点携带正确令牌时返回 Prometheus 文本',
+      okMetrics.statusCode === 200 && okMetrics.headers['content-type']?.includes('text/plain') && okMetrics.body.includes('zhisu_http_requests_total')
+    );
+
+    // Static contract / docs / engineering checks
+    const openApiPath = path.join(ROOT, 'docs', 'openapi.yaml');
+    const openApiSrc = fs.existsSync(openApiPath) ? fs.readFileSync(openApiPath, 'utf8') : '';
+    check(
+      'docs/openapi.yaml 声明 OpenAPI 3.0、Bearer 鉴权与核心路径',
+      openApiSrc.includes('openapi: 3.0.3') && openApiSrc.includes('bearerAuth') && openApiSrc.includes('/api/agent/v1/search') && openApiSrc.includes('/api/notes:')
+    );
+    check('Dockerfile 打包 OpenAPI 文档', dockerfile.includes('COPY docs ./docs'));
+    const prodComposeSrc = fs.readFileSync(path.join(ROOT, 'deploy', 'docker-compose.prod.yml'), 'utf8');
+    check(
+      '生产编排强制设置密钥并注入日志/指标/连接池配置',
+      prodComposeSrc.includes('JWT_SECRET: ${JWT_SECRET:?') && prodComposeSrc.includes('DB_PASSWORD: ${DB_PASSWORD:?') && prodComposeSrc.includes('LOG_FORMAT: json') && prodComposeSrc.includes('METRICS_TOKEN') && prodComposeSrc.includes('DB_POOL_MAX') && !prodComposeSrc.includes('ALLOW_INSECURE_DEFAULTS')
+    );
+    check('本地编排显式声明 ALLOW_INSECURE_DEFAULTS 且不污染生产编排', fs.readFileSync(path.join(ROOT, 'docker-compose.yml'), 'utf8').includes('ALLOW_INSECURE_DEFAULTS: "true"'));
+    check('CI 在 Ubuntu 上执行生产依赖安全审计', ciYaml.includes('npm --prefix server audit --omit=dev --audit-level=high'));
+    const nginxSrc = fs.readFileSync(path.join(ROOT, 'deploy', 'nginx.conf'), 'utf8');
+    check(
+      'Nginx 不再重复下发安全头并透传 X-Request-Id',
+      !nginxSrc.includes('add_header Content-Security-Policy') && !nginxSrc.includes('add_header X-Frame-Options') && nginxSrc.includes('proxy_set_header X-Request-Id $request_id;')
+    );
+    check(
+      '.env.example 记录日志/指标/超时/连接池/CORS 配置项',
+      ['LOG_FORMAT=json', 'METRICS_TOKEN=', 'REQUEST_TIMEOUT_MS=', 'DB_POOL_MAX=', 'CORS_ORIGINS=', 'API_RATE_LIMIT_MAX=', 'ALLOW_INSECURE_DEFAULTS'].every((k) => envExample.includes(k))
+    );
+    const appSourceNow = fs.readFileSync(path.join(ROOT, 'server', 'src', 'app.ts'), 'utf8');
+    check(
+      'app.ts 接入请求追踪、CSP、CORS 白名单与统一错误处理',
+      appSourceNow.includes('app.use(requestContext)') && appSourceNow.includes('Content-Security-Policy') && appSourceNow.includes('allowedCorsOrigins') && appSourceNow.includes('normalizeError(err)') && appSourceNow.includes('createMetricsHandler')
+    );
+    const apiTsSrc = fs.readFileSync(path.join(ROOT, 'web', 'src', 'lib', 'api.ts'), 'utf8');
+    check(
+      '前端 API 客户端具备超时、错误码与请求追踪字段',
+      apiTsSrc.includes('AbortController') && apiTsSrc.includes('REQUEST_TIMEOUT') && apiTsSrc.includes('requestId') && apiTsSrc.includes('fetchOptions.signal') && apiTsSrc.includes('NETWORK_ERROR')
+    );
   } finally {
     if (mock?.server) {
       await new Promise((resolve) => mock.server.close(resolve));

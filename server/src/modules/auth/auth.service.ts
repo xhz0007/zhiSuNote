@@ -11,7 +11,7 @@ import { seedOrgRoles } from '../roles/roles.service';
 const oauthStateCache = new Map<string, { createdAt: number; nonce: string }>();
 
 // Clean up expired states older than 10 minutes
-setInterval(() => {
+const oauthCleanupTimer = setInterval(() => {
   const tenMinutesAgo = Date.now() - 10 * 60 * 1000;
   for (const [state, meta] of oauthStateCache.entries()) {
     if (meta.createdAt < tenMinutesAgo) {
@@ -19,6 +19,7 @@ setInterval(() => {
     }
   }
 }, 60 * 1000);
+oauthCleanupTimer.unref?.();
 
 // Initialize MSAL client if configured
 let msalClient: msal.ConfidentialClientApplication | null = null;
@@ -32,6 +33,11 @@ if (config.azureAd.enabled) {
   });
 }
 
+export interface AuthRequestContext {
+  ip?: string | null;
+  userAgent?: string | null;
+}
+
 export function generateToken(user: { id: string; email: string; displayName: string }): string {
   return jwt.sign(
     {
@@ -40,11 +46,35 @@ export function generateToken(user: { id: string; email: string; displayName: st
       displayName: user.displayName,
     },
     config.jwt.secret,
-    { expiresIn: config.jwt.expiresIn as any }
+    {
+      // Pin algorithm / issuer / audience so tokens signed elsewhere are rejected
+      algorithm: 'HS256',
+      expiresIn: config.jwt.expiresIn as any,
+      issuer: config.jwt.issuer,
+      audience: config.jwt.audience,
+      jwtid: crypto.randomUUID(),
+    }
   );
 }
 
-export async function registerLocal(email: string, password: string, displayName: string) {
+async function auditLoginFailure(email: string, reason: string, context?: AuthRequestContext, userId?: string | null) {
+  await recordSystemAuditLog({
+    userId: userId || null,
+    userEmail: email,
+    action: 'AUTH_FAILED',
+    targetType: 'user',
+    targetId: userId || null,
+    details: { method: 'local_password', reason, userAgent: context?.userAgent || null },
+    ipAddress: context?.ip || null,
+  });
+}
+
+export async function registerLocal(
+  email: string,
+  password: string,
+  displayName: string,
+  context?: AuthRequestContext
+) {
   const normalizedEmail = email.trim().toLowerCase();
   const client = await pool.connect();
 
@@ -108,6 +138,17 @@ export async function registerLocal(email: string, password: string, displayName
 
     await client.query('COMMIT');
 
+    await recordSystemAuditLog({
+      userId: user.id,
+      userEmail: user.email,
+      userName: user.display_name,
+      action: 'AUTH_REGISTER',
+      targetType: 'user',
+      targetId: user.id,
+      details: { method: 'local_password', orgId: org.id, userAgent: context?.userAgent || null },
+      ipAddress: context?.ip || null,
+    });
+
     const token = generateToken({
       id: user.id,
       email: user.email,
@@ -132,7 +173,7 @@ export async function registerLocal(email: string, password: string, displayName
   }
 }
 
-export async function loginLocal(email: string, password: string) {
+export async function loginLocal(email: string, password: string, context?: AuthRequestContext) {
   const normalizedEmail = email.trim().toLowerCase();
   const { rows } = await pool.query(
     'SELECT id, email, password_hash, display_name, status FROM users WHERE email = $1',
@@ -140,19 +181,23 @@ export async function loginLocal(email: string, password: string) {
   );
 
   if (rows.length === 0) {
+    await auditLoginFailure(normalizedEmail, 'unknown_email', context);
     throw new Error('Invalid email or password');
   }
 
   const user = rows[0];
   if (user.status === 'disabled') {
+    await auditLoginFailure(normalizedEmail, 'account_disabled', context, user.id);
     throw new Error('Account is disabled. Please contact your organization administrator.');
   }
   if (!user.password_hash) {
+    await auditLoginFailure(normalizedEmail, 'sso_only_account', context, user.id);
     throw new Error('This account was created via SSO. Please sign in with Microsoft SSO.');
   }
 
   const isMatch = await bcrypt.compare(password, user.password_hash);
   if (!isMatch) {
+    await auditLoginFailure(normalizedEmail, 'bad_password', context, user.id);
     throw new Error('Invalid email or password');
   }
 
@@ -162,14 +207,15 @@ export async function loginLocal(email: string, password: string) {
     displayName: user.display_name,
   });
 
-  recordSystemAuditLog({
+  await recordSystemAuditLog({
     userId: user.id,
     userEmail: user.email,
     userName: user.display_name,
     action: 'AUTH_LOGIN',
     targetType: 'user',
     targetId: user.id,
-    details: { method: 'local_password' },
+    details: { method: 'local_password', userAgent: context?.userAgent || null },
+    ipAddress: context?.ip || null,
   });
 
   return {

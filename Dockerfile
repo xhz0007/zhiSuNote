@@ -33,6 +33,8 @@ COPY --from=server-builder /build/server/dist ./dist
 COPY --from=server-builder /build/server/src/db/migrations ./dist/db/migrations
 # Serve the freshly built frontend (same layout as server/public in the repo)
 COPY --from=web-builder /build/web/dist ./public
+# OpenAPI contract served at /api/openapi.yaml
+COPY docs ./docs
 
 # Setup data storage directory
 RUN mkdir -p /app/data/storage && chown -R node:node /app

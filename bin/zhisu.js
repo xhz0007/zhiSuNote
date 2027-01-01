@@ -32,9 +32,9 @@ const MCP_SCRIPT = path.join(__dirname, 'zhisu-mcp.js');
 function readVersion() {
   try {
     const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../package.json'), 'utf8'));
-    return pkg.version || '1.1.0';
+    return pkg.version || '1.2.0';
   } catch {
-    return '1.1.0';
+    return '1.2.0';
   }
 }
 const VERSION = readVersion();

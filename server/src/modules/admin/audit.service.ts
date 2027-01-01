@@ -1,4 +1,7 @@
 import { pool } from '../../db';
+import { logger } from '../../lib/logger';
+
+const auditLogger = logger.child({ component: 'audit' });
 
 export interface DownloadLogParams {
   userId?: string | null;
@@ -34,8 +37,8 @@ export async function recordDownloadLog(params: DownloadLogParams) {
         params.reason || null,
       ]
     );
-  } catch (err) {
-    console.error('[DownloadLog] Failed to record download log:', err);
+  } catch (err: any) {
+    auditLogger.error('download_log_failed', { error: err?.message || String(err), resourceType: params.resourceType });
   }
 }
 
@@ -67,7 +70,8 @@ export async function recordSystemAuditLog(params: SystemAuditParams) {
         params.ipAddress || null,
       ]
     );
-  } catch (err) {
-    console.error('[SystemAuditLog] Failed to record system audit log:', err);
+  } catch (err: any) {
+    // Audit writes must never break the request; log structured and continue
+    auditLogger.error('system_audit_log_failed', { error: err?.message || String(err), action: params.action });
   }
 }

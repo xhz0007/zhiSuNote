@@ -1,3 +1,4 @@
+import { validationError } from '../../lib/errors';
 import { Response } from 'express';
 import { z } from 'zod';
 import { AuthenticatedRequest } from '../../middleware/auth';
@@ -30,7 +31,7 @@ export async function createTag(req: AuthenticatedRequest, res: Response) {
   try {
     const parsed = createTagSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: 'Validation failed', details: parsed.error.format() });
+      return validationError(req, res, parsed.error);
     }
     const result = await tagsService.createTag(req.user!.id, parsed.data);
     return res.status(201).json(result);
@@ -53,7 +54,7 @@ export async function addTagToNote(req: AuthenticatedRequest, res: Response) {
   try {
     const parsed = addNoteTagSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: 'Validation failed', details: parsed.error.format() });
+      return validationError(req, res, parsed.error);
     }
     const noteId = String(req.params.noteId);
     const result = await tagsService.addTagToNote(req.user!.id, noteId, parsed.data);

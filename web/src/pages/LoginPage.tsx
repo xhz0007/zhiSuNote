@@ -152,6 +152,12 @@ export const LoginPage: React.FC = () => {
               required
             />
 
+            {isRegister && (
+              <p className="-mt-1 text-[11px] leading-relaxed text-zinc-400 dark:text-zinc-500">
+                密码至少 8 位，且需同时包含字母和数字
+              </p>
+            )}
+
             <Button type="submit" variant="primary" size="lg" className="w-full" isLoading={loading}>
               {isRegister ? '立即注册并进入' : '安全登录'}
             </Button>

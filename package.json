@@ -1,6 +1,6 @@
 {
   "name": "zhisu",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "知序 (Zhisu) - 企业级现代知识库与研发设计文档系统（跨平台：Windows / macOS / Linux）",
   "license": "Apache-2.0",
   "type": "module",

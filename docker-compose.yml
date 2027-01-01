@@ -33,6 +33,12 @@ services:
       PORT: 3000
       HOST: 0.0.0.0
       NODE_ENV: production
+      # Local development compose only: permit the built-in default JWT/DB secrets.
+      # Production deployments MUST NOT set this (see deploy/docker-compose.prod.yml).
+      ALLOW_INSECURE_DEFAULTS: "true"
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
       DB_HOST: postgres
       DB_PORT: 5432
       DB_NAME: ${DB_NAME:-antigravity_notes}
@@ -43,6 +49,7 @@ services:
       STORAGE_DIR: /app/data/storage
       MAX_UPLOAD_SIZE_MB: 50
       AUTH_RATE_LIMIT_MAX: ${AUTH_RATE_LIMIT_MAX:-30}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
       AZURE_AD_CLIENT_ID: ${AZURE_AD_CLIENT_ID:-}
       AZURE_AD_CLIENT_SECRET: ${AZURE_AD_CLIENT_SECRET:-}
       AZURE_AD_TENANT_ID: ${AZURE_AD_TENANT_ID:-common}

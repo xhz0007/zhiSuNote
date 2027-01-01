@@ -45,6 +45,12 @@ jobs:
       - name: Smoke test CLI entry point
         run: node bin/zhisu.js --version
 
+      - name: Audit production dependencies (high severity)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          npm --prefix server audit --omit=dev --audit-level=high
+          npm --prefix web audit --omit=dev --audit-level=high
+
       - name: Cross-platform verification (no database required)
         run: npm run test:cross-platform
 
@@ -72,4 +78,4 @@ jobs:
 
       - name: Inspect image and verify entrypoint files
         run: |
-          docker run --rm --entrypoint sh zhisu:ci -c "test -f /app/dist/index.js && test -f /app/public/index.html && test -d /app/dist/db/migrations && node -e \"require.resolve('compression')\" && echo 'image-ok'"
+          docker run --rm --entrypoint sh zhisu:ci -c "test -f /app/dist/index.js && test -f /app/public/index.html && test -f /app/docs/openapi.yaml && test -d /app/dist/db/migrations && node -e \"require.resolve('compression')\" && echo 'image-ok'"

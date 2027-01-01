@@ -1,3 +1,4 @@
+import { validationError } from '../../lib/errors';
 import { Response } from 'express';
 import { AuthenticatedRequest } from '../../middleware/auth';
 import * as workspaceService from './workspaces.service';
@@ -23,7 +24,7 @@ export async function createWorkspace(req: AuthenticatedRequest, res: Response) 
 
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: 'Validation failed', details: parsed.error.format() });
+      return validationError(req, res, parsed.error);
     }
 
     const ws = await workspaceService.createWorkspace(req.user!.id, parsed.data);
@@ -44,7 +45,7 @@ export async function updateWorkspace(req: AuthenticatedRequest, res: Response) 
 
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: 'Validation failed', details: parsed.error.format() });
+      return validationError(req, res, parsed.error);
     }
 
     const workspaceId = String(req.params.id);

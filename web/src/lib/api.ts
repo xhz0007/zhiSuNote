@@ -15,14 +15,41 @@ const API_BASE = '/api';
 export class ApiError extends Error {
   status: number;
   data: any;
+  /** Stable machine-readable code returned by the API (e.g. VALIDATION_ERROR, TOO_MANY_REQUESTS). */
+  code?: string;
+  /** Request correlation id (X-Request-Id) for support and log lookup. */
+  requestId?: string;
 
-  constructor(status: number, message: string, data?: any) {
+  constructor(status: number, message: string, data?: any, code?: string, requestId?: string) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.data = data;
+    this.code = code;
+    this.requestId = requestId;
   }
 }
+
+// Keep the UI responsive: no request should hang forever on a dead connection.
+const DEFAULT_TIMEOUT_MS = 30000;
+
+export interface RequestOptions extends RequestInit {
+  /** Per-request timeout in milliseconds (default 30s). */
+  timeoutMs?: number;
+}
+
+const STATUS_FALLBACK_MESSAGES: Record<number, string> = {
+  400: '请求参数有误 (400 Bad Request)',
+  401: '登录会话已过期，请重新登录 (401 Unauthorized)',
+  403: '无权访问该资源或执行此操作 (403 Forbidden)',
+  404: '请求的资源不存在 (404 Not Found)',
+  409: '操作与当前数据状态冲突 (409 Conflict)',
+  413: '提交的内容过大 (413 Payload Too Large)',
+  429: '请求过于频繁，请稍后重试 (429 Too Many Requests)',
+  502: '网关错误，服务暂时不可用 (502 Bad Gateway)',
+  503: '服务暂时不可用，请稍后重试 (503 Service Unavailable)',
+  504: '服务响应超时，请稍后重试 (504 Gateway Timeout)',
+};
 
 export function getToken(): string | null {
   return localStorage.getItem('antigravity_token');
@@ -36,24 +63,48 @@ export function setToken(token: string | null) {
   }
 }
 
-async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+async function request<T>(endpoint: string, options: RequestOptions = {}): Promise<T> {
   const token = getToken();
-  const headers = new Headers(options.headers || {});
+  const { timeoutMs = DEFAULT_TIMEOUT_MS, ...fetchOptions } = options;
+  const headers = new Headers(fetchOptions.headers || {});
 
   if (token && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  if (!(options.body instanceof FormData) && !headers.has('Content-Type')) {
+  if (!(fetchOptions.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
 
   const url = `${API_BASE}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
 
-  const response = await fetch(url, {
-    ...options,
-    headers,
-  });
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  const externalSignal = fetchOptions.signal;
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) controller.abort();
+    else externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(url, { ...fetchOptions, headers, signal: controller.signal });
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      if (externalSignal?.aborted) throw err;
+      throw new ApiError(
+        0,
+        `请求超时（${Math.round(timeoutMs / 1000)} 秒），请检查网络后重试`,
+        null,
+        'REQUEST_TIMEOUT'
+      );
+    }
+    throw new ApiError(0, '网络连接失败，请检查网络或服务是否可用', null, 'NETWORK_ERROR');
+  } finally {
+    window.clearTimeout(timer);
+    if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort);
+  }
 
   if (response.status === 401) {
     // Session expired or invalid
@@ -64,7 +115,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
   }
 
   if (!response.ok) {
-    let errorMsg = `HTTP Error ${response.status}`;
+    let errorMsg = STATUS_FALLBACK_MESSAGES[response.status] || `HTTP Error ${response.status}`;
     let errData: any = null;
     try {
       errData = await response.json();
@@ -73,15 +124,16 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
       // ignore json parse error
     }
 
-    if (response.status === 401 && !errData?.error && !errData?.message) {
-      errorMsg = '登录会话已过期，请重新登录 (401 Unauthorized)';
-    } else if (response.status === 403 && !errData?.error && !errData?.message) {
-      errorMsg = '无权访问该资源或执行此操作 (403 Forbidden)';
-    } else if (response.status >= 500 && !errData?.error && !errData?.message) {
-      errorMsg = '服务器内部错误，请稍后重试 (500 Internal Server Error)';
+    if (response.status === 429) {
+      const retryAfter = Number(errData?.retryAfterSeconds ?? response.headers.get('retry-after') ?? 0);
+      errorMsg = retryAfter > 0
+        ? `请求过于频繁，请在 ${retryAfter} 秒后重试 (429 Too Many Requests)`
+        : '请求过于频繁，请稍后重试 (429 Too Many Requests)';
     }
 
-    throw new ApiError(response.status, errorMsg, errData);
+    const requestId = errData?.requestId || response.headers.get('x-request-id') || undefined;
+    const code = typeof errData?.code === 'string' ? errData.code : undefined;
+    throw new ApiError(response.status, errorMsg, errData, code, requestId);
   }
 
   // Handle empty responses (like 204)

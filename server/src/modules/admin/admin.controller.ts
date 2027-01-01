@@ -1,3 +1,4 @@
+import { validationError } from '../../lib/errors';
 import { Response } from 'express';
 import { z } from 'zod';
 import { AuthenticatedRequest } from '../../middleware/auth';
@@ -38,7 +39,7 @@ export async function updateMemberStatus(req: AuthenticatedRequest, res: Respons
     const targetUserId = String(req.params.id);
     const parsed = updateStatusSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: 'Validation failed', details: parsed.error.format() });
+      return validationError(req, res, parsed.error);
     }
     const result = await adminService.updateMemberStatus(
       req.user!.id,
@@ -67,7 +68,7 @@ export async function updateMemberRole(req: AuthenticatedRequest, res: Response)
     const targetUserId = String(req.params.id);
     const parsed = updateRoleSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: 'Validation failed', details: parsed.error.format() });
+      return validationError(req, res, parsed.error);
     }
     const result = await adminService.updateMemberRole(
       req.user!.id,
@@ -94,7 +95,7 @@ export async function inviteMember(req: AuthenticatedRequest, res: Response) {
   try {
     const parsed = inviteMemberSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: 'Validation failed', details: parsed.error.format() });
+      return validationError(req, res, parsed.error);
     }
     const result = await adminService.inviteMember(
       req.user!.id,
@@ -178,7 +179,7 @@ export async function updateDownloadPolicy(req: AuthenticatedRequest, res: Respo
     const id = String(req.params.id);
     const parsed = updateDownloadPolicySchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: 'Validation failed', details: parsed.error.format() });
+      return validationError(req, res, parsed.error);
     }
     const orgId = parsed.data.orgId || (req.query.orgId as string | undefined);
     const result = await adminService.updateDownloadPolicy(
@@ -257,7 +258,7 @@ export async function updateGovernanceSettings(req: AuthenticatedRequest, res: R
   try {
     const parsed = updateGovernanceSettingsSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: 'Validation failed', details: parsed.error.format() });
+      return validationError(req, res, parsed.error);
     }
     const result = await adminService.updateGovernanceSettings(req.user!.id, parsed.data);
     return res.status(200).json(result);
