@@ -50,6 +50,9 @@ import {
   Globe,
 } from 'lucide-react';
 import { cn, formatDate } from '../../lib/utils';
+import { copyText } from '../../lib/clipboard';
+import { sanitizeRenderedHtml } from '../../lib/markdown';
+import { shortcutLabel } from '../../lib/platform';
 import { useAuth } from '../../context/AuthContext';
 import { VersionHistoryDrawer } from './VersionHistoryDrawer';
 import { ShareModal } from './ShareModal';
@@ -295,7 +298,7 @@ export const NoteEditorPane: React.FC<NoteEditorPaneProps> = ({
       await api.notes.update(note.id, { title, content });
       setSaveStatus('saved');
       onUpdateNote({ title, content });
-      success('已保存 (Cmd+S)');
+      success(`已保存 (${shortcutLabel('S')})`);
     } catch (err: any) {
       setSaveStatus('synced');
       toastError(err.message || '保存失败');
@@ -445,28 +448,30 @@ export const NoteEditorPane: React.FC<NoteEditorPaneProps> = ({
     }
   };
 
-  const handleCopyLink = () => {
+  const handleCopyLink = async () => {
     if (!note) return;
     const noteUrl = `${window.location.origin}${window.location.pathname}?noteId=${note.id}`;
-    navigator.clipboard.writeText(noteUrl).then(() => {
+    const ok = await copyText(noteUrl);
+    if (ok) {
       setCopiedLink(true);
       setTimeout(() => setCopiedLink(false), 2000);
       success('笔记直达链接已复制到剪贴板');
-    }).catch(() => {
+    } else {
       toastError('复制链接失败');
-    });
+    }
   };
 
-  const handleCopyMarkdown = () => {
+  const handleCopyMarkdown = async () => {
     if (!note) return;
     const fullText = `# ${title}\n\n${content}`;
-    navigator.clipboard.writeText(fullText).then(() => {
+    const ok = await copyText(fullText);
+    if (ok) {
       setCopiedMarkdown(true);
       setTimeout(() => setCopiedMarkdown(false), 2000);
       success('完整 Markdown 内容已复制');
-    }).catch(() => {
+    } else {
       toastError('复制失败');
-    });
+    }
   };
 
   const handlePrint = () => {
@@ -741,7 +746,9 @@ export const NoteEditorPane: React.FC<NoteEditorPaneProps> = ({
     }
   };
 
-  const renderedHtml = marked.parse(processInternalLinks(content || ''));
+  // Sanitize rendered HTML (XSS protection) and attach the auth token to
+  // same-origin attachment URLs so images render inside the preview.
+  const renderedHtml = sanitizeRenderedHtml(marked.parse(processInternalLinks(content || '')) as string);
 
   return (
     <div className="h-full flex flex-col bg-white dark:bg-zinc-900 overflow-hidden relative">

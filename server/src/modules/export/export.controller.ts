@@ -8,6 +8,7 @@ import {
   ForbiddenError,
   NotFoundError,
 } from './export.service';
+import { contentDisposition } from '../../utils/filename';
 
 export async function exportNoteController(req: AuthenticatedRequest, res: Response) {
   try {
@@ -34,14 +35,14 @@ export async function exportNoteController(req: AuthenticatedRequest, res: Respo
     if (format === 'markdown') {
       const { filename, content } = await exportNoteMarkdown(userId, noteId, clientInfo);
       res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
-      res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(filename)}"`);
+      res.setHeader('Content-Disposition', contentDisposition(filename));
       return res.status(200).send(content);
     }
 
     if (format === 'zip') {
       const { filename, buffer } = await exportNoteZip(userId, noteId, clientInfo);
       res.setHeader('Content-Type', 'application/zip');
-      res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(filename)}"`);
+      res.setHeader('Content-Disposition', contentDisposition(filename));
       res.setHeader('Content-Length', buffer.length);
       return res.status(200).send(buffer);
     }
@@ -73,7 +74,7 @@ export async function exportNotebookController(req: AuthenticatedRequest, res: R
 
     const { filename, buffer } = await exportNotebookZip(userId, notebookId, clientInfo);
     res.setHeader('Content-Type', 'application/zip');
-    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(filename)}"`);
+    res.setHeader('Content-Disposition', contentDisposition(filename));
     res.setHeader('Content-Length', buffer.length);
     return res.status(200).send(buffer);
   } catch (err: any) {
@@ -108,7 +109,7 @@ export async function exportBatchNotesController(req: AuthenticatedRequest, res:
 
     const { filename, buffer } = await exportBatchNotesZip(userId, noteIds, clientInfo);
     res.setHeader('Content-Type', 'application/zip');
-    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(filename)}"`);
+    res.setHeader('Content-Disposition', contentDisposition(filename));
     res.setHeader('Content-Length', buffer.length);
     return res.status(200).send(buffer);
   } catch (err: any) {

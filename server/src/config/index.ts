@@ -1,12 +1,38 @@
 import dotenv from 'dotenv';
+import os from 'os';
 import path from 'path';
 
-// Load .env from root or server
-dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
-dotenv.config(); // fallback
+// Load .env from the repository root or server directory regardless of the
+// current working directory (important on Windows where users may launch the
+// server from a shortcut or a different drive).
+const envCandidates = [
+  path.resolve(process.cwd(), '.env'),
+  path.resolve(process.cwd(), 'server/.env'),
+  path.resolve(__dirname, '../../../.env'),
+  path.resolve(__dirname, '../../.env'),
+];
+for (const envPath of new Set(envCandidates)) {
+  dotenv.config({ path: envPath, override: false });
+}
+
+function resolveStorageDir(rawValue: string | undefined): string {
+  const value = (rawValue || '').trim();
+  if (!value) {
+    return path.resolve(process.cwd(), 'data/storage');
+  }
+  if (value === '~') {
+    return os.homedir();
+  }
+  if (value.startsWith('~/') || value.startsWith('~\\')) {
+    return path.resolve(os.homedir(), value.slice(2));
+  }
+  // Relative paths are resolved by Node against process.cwd() on every OS
+  return path.resolve(value);
+}
 
 export const config = {
   port: parseInt(process.env.PORT || '3000', 10),
+  host: process.env.HOST || '0.0.0.0',
   nodeEnv: process.env.NODE_ENV || 'development',
   db: {
     host: process.env.DB_HOST || 'localhost',
@@ -21,7 +47,7 @@ export const config = {
     expiresIn: process.env.JWT_EXPIRES_IN || '7d',
   },
   storage: {
-    dir: process.env.STORAGE_DIR || path.resolve(process.cwd(), 'data/storage'),
+    dir: resolveStorageDir(process.env.STORAGE_DIR),
     maxUploadSizeMb: parseInt(process.env.MAX_UPLOAD_SIZE_MB || '50', 10),
   },
   azureAd: {

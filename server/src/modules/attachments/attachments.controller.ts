@@ -2,6 +2,7 @@ import fs from 'fs';
 import { Response } from 'express';
 import { AuthenticatedRequest } from '../../middleware/auth';
 import * as attachmentsService from './attachments.service';
+import { contentDisposition } from '../../utils/filename';
 
 function handleError(err: any, res: Response) {
   if (err.name === 'ForbiddenError') {
@@ -56,10 +57,7 @@ export async function downloadAttachment(req: AuthenticatedRequest, res: Respons
     }
 
     res.setHeader('Content-Type', attachment.mime_type || 'application/octet-stream');
-    res.setHeader(
-      'Content-Disposition',
-      `attachment; filename="${encodeURIComponent(attachment.filename)}"`
-    );
+    res.setHeader('Content-Disposition', contentDisposition(attachment.filename));
 
     // 2. HTTP Range streaming check
     const rangeHeader = req.headers.range;

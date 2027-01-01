@@ -7,6 +7,7 @@ import {
   NotFoundError,
 } from './enex.service';
 import { pool } from '../../db';
+import { contentDisposition } from '../../utils/filename';
 
 export async function importEnexController(req: AuthenticatedRequest, res: Response) {
   try {
@@ -58,7 +59,7 @@ export async function downloadEnexReportController(req: AuthenticatedRequest, re
     const filename = `enex-reconciliation-report-${Date.now()}.md`;
 
     res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Content-Disposition', contentDisposition(filename));
     return res.status(200).send(md);
   } catch (err: any) {
     console.error('Error downloading ENEX report:', err);

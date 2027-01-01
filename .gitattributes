@@ -1,0 +1,20 @@
+# Normalize line endings for source files, while keeping platform-specific
+# scripts executable on every OS:
+#   - .sh files MUST be LF, otherwise bash on Linux/macOS fails with
+#     "/usr/bin/env: 'bash\r': No such file or directory"
+#   - .ps1 files are checked out as CRLF for Windows PowerShell ergonomics
+* text=auto eol=lf
+*.sh text eol=lf
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.gif binary
+*.webp binary
+*.zip binary
+*.gz binary
+*.tar binary
+*.exe binary

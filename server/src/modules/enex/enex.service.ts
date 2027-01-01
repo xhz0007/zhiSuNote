@@ -6,6 +6,8 @@ import { pool } from '../../db';
 import { config } from '../../config';
 import { canAccessNotebook } from '../../middleware/permission';
 import { createTag } from '../tags/tags.service';
+import { buildStorageRelPath, resolveStoragePath } from '../../utils/storage';
+import { sanitizeFilename } from '../../utils/filename';
 
 export class ForbiddenError extends Error {
   constructor(message = 'Access denied: insufficient permissions') {
@@ -192,16 +194,19 @@ export async function importEnex(
             const buffer = Buffer.from(b64.replace(/\s+/g, ''), 'base64');
             const mimeType = (resObj.mime || 'application/octet-stream').toString().trim();
             const ext = getExtensionForMime(mimeType);
-            const filename = (
-              resObj['file-name'] ||
-              resObj['resource-attributes']?.['file-name'] ||
-              `attachment-${rIdx + 1}${ext}`
-            ).toString().trim();
+            const filename = sanitizeFilename(
+              (
+                resObj['file-name'] ||
+                resObj['resource-attributes']?.['file-name'] ||
+                `attachment-${rIdx + 1}${ext}`
+              ).toString().trim(),
+              'attachment'
+            );
 
             const hash = crypto.createHash('sha256').update(buffer).digest('hex');
             const fileExt = path.extname(filename) || ext;
-            const relPath = path.join('files', `${hash}${fileExt}`);
-            const absPath = path.join(config.storage.dir, relPath);
+            const relPath = buildStorageRelPath('files', `${hash}${fileExt}`);
+            const absPath = resolveStoragePath(relPath);
 
             // Deduplication
             if (!fs.existsSync(absPath)) {

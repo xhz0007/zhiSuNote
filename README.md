@@ -2,6 +2,8 @@
 >
 > **Stack:** React 18 + TypeScript + Vite + Tailwind CSS · Node.js 22 + Express + Zod · PostgreSQL 16 · Nginx · Docker Compose
 >
+> **Cross-platform:** runs identically on **Windows, macOS and Linux** — via Docker Desktop/Engine or native Node.js 22 + PostgreSQL, with a zero-dependency CLI/MCP client that persists its config per OS, a unified pure-Node `tar.gz` backup/restore, OS-aware keyboard hints, portable POSIX storage paths and RFC 5987 UTF-8 download filenames.
+>
 > **Quick start:** `docker compose up -d --build` → http://localhost:3000
 >
 > **License:** Apache-2.0
@@ -25,6 +27,22 @@
 - **反向代理与网关**：Nginx 1.27 Alpine（HTTP/2, WebSocket 代理, 100MB 上传限制, Gzip 压缩, 安全响应头）
 - **存储与流式传输**：基于 **SHA-256 内容寻址哈希物理去重**，支持 HTTP Range `206 Partial Content` 范围流式传输与 `ETag` / `304 Not Modified` 客户端缓存。
 - **混合 AI 网关**：Ollama 本地大模型 ($0 隐私合规) + 企业云端大模型接口，带脱敏审计日志与 Token 成本测算。
+
+### 3. 跨平台支持 (Windows / macOS / Linux)
+
+| 平台 | 推荐运行方式 | 开发 / 脚本环境 | 说明 |
+| :--- | :--- | :--- | :--- |
+| **Windows 10 / 11** (x64 / ARM64) | Docker Desktop (WSL2 后端) | PowerShell 5.1+ / PowerShell 7 / CMD / Git Bash | 提供 `.ps1` 包装脚本；Windows 保留文件名、非法字符、盘符路径自动处理 |
+| **macOS 12+** (Intel / Apple Silicon) | Docker Desktop / Colima | zsh / bash | 自动显示 `⌘` 快捷键提示；备份路径默认落在系统临时目录 |
+| **Linux** (x64 / ARM64) | Docker Engine + Compose v2（推荐生产） | bash / sh | 推荐生产部署；原生开发需 Node.js 22 与 PostgreSQL 16 |
+
+**跨平台一致性设计**
+
+- **数据可移植**：附件在数据库中的 `storage_path` 一律使用 POSIX 正斜杠（`files/<sha256>.ext`），迁移 `012_normalize_storage_paths.sql` 会自动归一化历史 Windows 反斜杠路径，数据库备份可在三个系统之间直接迁移。
+- **文件名与编码**：上传文件名自动修复 UTF-8 被误判为 Latin-1 的中文乱码；导出与下载统一使用 RFC 6266 / RFC 5987 的 `filename*=UTF-8''…` 响应头，中文文件名在 Chrome / Edge / Safari / Firefox 均不再变成 `%E6%B5%8B…`；ZIP 条目强制 `/` 分隔、启用 UTF-8 标志并按大小写不敏感规则去重（避免 Windows / macOS 解压时同名覆盖）。
+- **跨平台脚本**：备份/恢复统一由纯 Node 实现的 `scripts/backup.js` / `scripts/restore.js` 完成（`.sh` 与 `.ps1` 仅为薄包装），输出统一的 `.tar.gz` + `.sha256`；`.gitattributes` 保证 `.sh` 始终以 LF 检出，避免 Linux / macOS 上出现 `bash\r` 错误。
+- **前端自适应**：自动识别 macOS 与 Windows/Linux 显示 `⌘K` 或 `Ctrl+K`；剪贴板复制在非 HTTPS 的局域网 HTTP 部署下自动降级为 `execCommand('copy')`；Markdown 预览内置 XSS 清洗并自动为附件图片附加访问令牌。
+- **服务端健壮性**：支持 `SIGINT` / `SIGTERM` 优雅停机（Docker 与本地 Ctrl+C 均可），启动时自动加载仓库根目录或 `server/` 下的 `.env`，`STORAGE_DIR` 支持相对路径与 `~` 家目录写法。
 
 ---
 
@@ -111,6 +129,7 @@
 | 变量名 | 默认值 / 示例 | 说明 |
 | :--- | :--- | :--- |
 | `PORT` | `3000` | 后端服务监听端口 |
+| `HOST` | `0.0.0.0` | 后端监听地址（Docker 内必须为 `0.0.0.0`；仅本机访问可设为 `127.0.0.1`） |
 | `NODE_ENV` | `production` | 运行环境模式 (`development` / `production`) |
 | `DB_HOST` | `postgres` | PostgreSQL 主机地址 |
 | `DB_PORT` | `5432` | PostgreSQL 端口 |
@@ -119,59 +138,128 @@
 | `DB_PASSWORD` | `notes_prod_pass_secure_987` | 数据库访问口令 |
 | `JWT_SECRET` | 32位以上随机字符串 | JWT 签名加密密钥 (生产环境务必替换) |
 | `JWT_EXPIRES_IN` | `7d` | 用户登录凭据过期周期 |
-| `STORAGE_DIR` | `/app/data/storage` | 附件物理磁盘落盘目录 |
+| `STORAGE_DIR` | `/app/data/storage`（Docker）<br>`./data/storage`（原生） | 附件物理磁盘落盘目录；支持相对路径与 `~`，Windows 请使用 `D:/zhisu-data/storage` 或 `./data/storage` 之类的路径 |
 | `MAX_UPLOAD_SIZE_MB` | `100` | 单文件最大上传限制 (MB) |
 | `AZURE_AD_CLIENT_ID` | `<client-id-uuid>` | 微软 Entra ID 应用程序客户端 ID |
 | `AZURE_AD_CLIENT_SECRET` | `<client-secret>` | 微软 Entra ID 客户端机密 |
 | `AZURE_AD_TENANT_ID` | `common` / `<tenant-uuid>` | 微软 Entra ID 租户 ID |
 | `AZURE_AD_REDIRECT_URI` | `https://your-domain.com/api/auth/microsoft/callback` | OIDC 身份认证重定向回调地址 |
 
+### 命令行 / MCP 客户端环境变量（`bin/zhisu.js`）
+
+| 变量名 | 默认值 | 说明 |
+| :--- | :--- | :--- |
+| `ZHISU_BASE_URL` | `http://localhost:3000` | 知识库服务地址（优先级高于配置文件） |
+| `ZHISU_TOKEN` | 无 | 用户或智能体 Bearer 访问令牌（优先级高于配置文件） |
+| `ZHISU_TIMEOUT_MS` | `15000` | 请求超时毫秒数 |
+| `ZHISU_CONFIG_DIR` | 各系统标准配置目录 | 自定义配置目录（便于测试或多环境隔离） |
+| `NO_COLOR` | 未设置 | 设为任意值关闭终端彩色输出（非 TTY 环境自动关闭） |
+
 ---
 
-## 七、运维部署与数据备份
+## 七、运维部署与数据备份（跨平台）
 
-### 1. 开发与测试环境启动
+### 1. 方式 A：Docker Compose 一键启动（Windows / macOS / Linux 通用）
+
+前置条件：安装 Docker Desktop（Windows / macOS）或 Docker Engine + Compose v2（Linux）。
+
 ```bash
-# 启动基础开发依赖容器
+# 在项目根目录执行（Windows PowerShell / CMD、macOS、Linux 命令一致）
 docker compose up -d --build
+
+# 查看服务状态与日志
+docker compose ps
+docker compose logs -f app
 
 # 访问地址
 http://localhost:3000
 ```
 
-### 2. 生产环境高可用部署 (带 Nginx 反代)
+> Dockerfile 为多阶段构建：`web-builder` 从 `web/` 源码构建前端，`server-builder` 编译后端 TypeScript，运行镜像只包含后端产物与构建后的静态资源。`npm run start` / `npm run stop` 为等价快捷命令。
+
+### 2. 方式 B：本机原生开发（Node.js 22 + PostgreSQL 16）
+
+```bash
+# 1) 安装依赖、构建前端并同步到 server/public（Windows / macOS / Linux 通用）
+npm run setup
+
+# 2) 仅启动 PostgreSQL 容器（本机已安装 PostgreSQL 16 可跳过，并调整 .env 的 DB_HOST）
+docker compose up -d postgres
+
+# 3) 同时启动后端 (:3000) 与前端开发服务器 (:5173)，Ctrl+C 一起停止
+npm run dev
+```
+
+- 复制 `.env.example` 为 `.env` 后按需修改 `DB_HOST=localhost`、`STORAGE_DIR=./data/storage` 等。
+- 仅启动后端生产模式：`npm --prefix server run build && npm --prefix server start`。
+- Windows 下无需 Git Bash，PowerShell / CMD 直接运行上述 `npm` 脚本即可；`scripts/dev.js` 会自动处理 `npm.cmd` 与子进程回收。
+
+### 3. 方式 C：生产环境高可用部署（带 Nginx 反向代理）
+
 ```bash
 cd deploy
 docker compose -f docker-compose.prod.yml up -d --build
 
-# 验证 Nginx 与 App 健康状态
+# 验证 Nginx 与 App 健康状态（curl 在 Windows 10+ 中已内置）
 curl -s http://localhost/healthz
 curl -s http://localhost/api/health
 ```
 
-### 3. 数据备份与灾难恢复
-#### PostgreSQL 数据库快照备份：
+### 4. 数据备份与灾难恢复（统一格式，三平台一致）
+
+备份与恢复逻辑全部位于纯 Node 脚本 `scripts/backup.js` / `scripts/restore.js`，不依赖 `tar`、`sha256sum`、`curl` 等平台工具，输出统一的 **`.tar.gz` 归档 + `.sha256` 校验文件**，内含 `database.dump`（PostgreSQL custom 格式）、`storage/`（附件原始目录）与 `manifest.json`。
+
 ```bash
-docker exec -t note_postgres pg_dump -U notes_admin antigravity_notes > backup_$(date +%Y%m%d_%H%M%S).sql
+# 备份（默认输出到 ./backups）
+npm run backup
+node scripts/backup.js --out D:/zhisu-backups        # 指定输出目录
+
+# 恢复（自动校验 SHA-256 → 还原数据库与附件 → 健康检查）
+npm run restore -- backups/zhisu_backup_20270101_120000.tar.gz
+node scripts/restore.js backups/zhisu_backup_20270101_120000.tar.gz --skip-health
 ```
 
-#### 附件物理存储卷归档备份：
+兼容原有脚本入口（内部均委托给 Node 脚本）：
+
 ```bash
-docker run --rm -v note_app_storage:/data -v $(pwd):/backup alpine tar czf /backup/attachments_$(date +%Y%m%d).tar.gz /data
+# Linux / macOS / Git Bash
+./scripts/backup.sh backups
+./scripts/restore.sh backups/zhisu_backup_20270101_120000.tar.gz
+
+# Windows PowerShell（若执行策略受限请加 -ExecutionPolicy Bypass）
+powershell -ExecutionPolicy Bypass -File scripts/backup.ps1 -OutputDir "D:\zhisu-backups"
+powershell -ExecutionPolicy Bypass -File scripts/restore.ps1 -BackupArchive "backups\zhisu_backup_20270101_120000.tar.gz"
 ```
 
-#### 恢复数据库：
-```bash
-docker exec -i note_postgres psql -U notes_admin antigravity_notes < backup_20261014.sql
-```
+可通过环境变量覆盖容器名与数据库参数（Compose 使用非默认容器名/库名时）：
+
+| 变量 | 默认值 | 说明 |
+| :--- | :--- | :--- |
+| `ZHISU_PG_CONTAINER` | `note_postgres` | PostgreSQL 容器名 |
+| `ZHISU_APP_CONTAINER` | `note_app` | 应用容器名 |
+| `DB_USER` / `DB_NAME` | `notes_admin` / `antigravity_notes` | 数据库用户与库名 |
+| `ZHISU_HEALTH_URL` | `http://localhost:3000/api/health` | 恢复后的健康检查地址 |
+
+> 备份前请确认容器处于运行状态（`docker ps`）。若未启动 Docker 守护进程，脚本会给出明确的中文错误提示并清理临时目录。
+
+### 5. 跨平台注意事项
+
+- **换行符**：仓库通过 `.gitattributes` 强制 `*.sh` 以 LF 检出、`*.ps1` 以 CRLF 检出；修改脚本后请勿手工提交 CRLF 的 `.sh` 文件。
+- **Linux 可执行权限**：通过 ZIP 下载源码后如提示 `Permission denied`，执行 `chmod +x scripts/*.sh`。
+- **Windows 路径**：`.env` 中 `STORAGE_DIR` 推荐使用正斜杠（`D:/zhisu-data/storage`）或相对路径（`./data/storage`），避免反斜杠被当作转义字符。
+- **`localhost` 与 `127.0.0.1`**：如果 Windows 上访问 `http://localhost:3000` 出现连接被拒绝，请改用 `http://127.0.0.1:3000`（部分网络环境优先解析 IPv6 `::1`）。
+- **防火墙**：局域网内其他设备访问时，放行 3000 端口（Windows Defender 防火墙 / `ufw allow 3000`），并将 `HOST` 设为 `0.0.0.0`。
 
 ---
 
 ## 八、全量自动化测试与质量门禁
 
-项目配备了严格的分阶段自动化测试套件与全量端到端 (E2E) 门禁脚本：
+项目配备了严格的分阶段自动化测试套件、跨平台回归测试与全量端到端 (E2E) 门禁脚本：
 
 ```bash
+# 0. 跨平台与细节修复回归（无需数据库 / Docker / 外网，本地模拟服务即可运行）
+node scripts/verify_cross_platform.js      # 或: npm run test:cross-platform
+
 # 1. 运行 Stage H1 (Entra ID SSO, 组织成员与工作区拓扑)
 node scripts/verify_stage_h1.js
 
@@ -189,7 +277,14 @@ node scripts/verify_e2e_gate.js
 
 # 6. 运行 Stage I1+I2 智能体底座与 Context Pack 验收
 node scripts/verify_agent_api.js
+
+# 7. MCP stdio 协议验收（需先启动服务）
+node scripts/test_mcp_stdio.js
 ```
+
+`verify_cross_platform.js` 覆盖：文件名校验与乱码修复、RFC 5987 下载响应头、POSIX 存储路径与路径穿越防护、ZIP 条目规范化、纯 Node `tar.gz` 归档往返（含中文文件名）、CLI 配置/诊断/`mcp install`、MCP JSON-RPC 协议（初始化协商、工具调用、错误语义、批量请求）以及前端构建产物完整性。
+
+> 仓库根目录下的 `test_*.ps1` 与 `scripts/verify_e2e_frontend.ps1` 为 Windows PowerShell 自动化脚本，依赖已启动的完整服务与种子数据；其他平台请使用上面的 Node 验证脚本。
 
 ---
 
@@ -202,15 +297,46 @@ node scripts/verify_agent_api.js
 - **严格继承人权 RBAC**：智能体调用时必须携带成员 Bearer Token，完全继承调用方的数据权限，未授权的私有笔记绝对不可见（返回 403 / 404 或空结果）。
 - **全量审计留痕**：每一次检索 (`AGENT_SEARCH`)、单篇读取 (`AGENT_NOTE_READ`) 与上下文打包 (`AGENT_CONTEXT_PACK`) 均实时记录到系统审计流水 (`system_audit_logs`)。
 
-### 2. Claude Code 接入配置 (MCP 模式)
-在您的 Claude Code 配置文件（或 `~/.claude.json` / Claude Desktop `claude_desktop_config.json`）中添加以下 MCP Server 配置：
+### 2. 一键接入编码客户端（推荐，Windows / macOS / Linux 通用）
+
+先用 CLI 保存服务地址与访问令牌（令牌会写入当前系统的用户配置目录，权限 `0600`，MCP 进程会自动读取，无需在客户端配置里明文重复填写）：
+
+```bash
+node bin/zhisu.js login http://localhost:3000 "<your_bearer_token>"
+node bin/zhisu.js doctor        # 检查 Node 版本、服务健康状态与令牌鉴权
+```
+
+然后自动写入对应客户端的 MCP 配置（`command` 使用当前 `node` 的绝对路径，GUI 客户端在未加载 shell PATH 时也能正常启动）：
+
+```bash
+# 自动探测已安装的客户端；也可显式指定 claude-code | codex | cursor | claude-desktop
+node bin/zhisu.js mcp install claude-code
+node bin/zhisu.js mcp install codex
+node bin/zhisu.js mcp install cursor
+node bin/zhisu.js mcp install claude-desktop
+
+# 仅打印配置片段（不写文件），或覆盖已有 zhisu 配置
+node bin/zhisu.js mcp install codex --print
+node bin/zhisu.js mcp install claude-code --force
+```
+
+各客户端配置文件位置：
+
+| 客户端 | Windows | macOS | Linux |
+| :--- | :--- | :--- | :--- |
+| Claude Code | `%USERPROFILE%\.claude.json` | `~/.claude.json` | `~/.claude.json` |
+| OpenAI Codex | `%USERPROFILE%\.codex\config.toml`（TOML） | `~/.codex/config.toml`（TOML） | `~/.codex/config.toml`（TOML） |
+| Cursor | `%USERPROFILE%\.cursor\mcp.json` | `~/.cursor/mcp.json` | `~/.cursor/mcp.json` |
+| Claude Desktop | `%APPDATA%\Claude\claude_desktop_config.json` | `~/Library/Application Support/Claude/claude_desktop_config.json` | `~/.config/Claude/claude_desktop_config.json` |
+
+手动配置等价片段（Claude Code / Cursor / Claude Desktop 使用 JSON，Codex 使用 TOML）：
 
 ```json
 {
   "mcpServers": {
     "zhisu": {
-      "command": "node",
-      "args": ["/absolute/path/to/bin/zhisu-mcp.js"],
+      "command": "C:\\Program Files\\nodejs\\node.exe",
+      "args": ["D:/code/zhiSuNote/bin/zhisu-mcp.js"],
       "env": {
         "ZHISU_BASE_URL": "http://localhost:3000",
         "ZHISU_TOKEN": "YOUR_ZHISU_BEARER_JWT_TOKEN"
@@ -220,7 +346,17 @@ node scripts/verify_agent_api.js
 }
 ```
 
-内置 4 大 MCP Tools：
+```toml
+# ~/.codex/config.toml
+[mcp_servers.zhisu]
+command = "node"
+args = ["/absolute/path/to/bin/zhisu-mcp.js"]
+env = { ZHISU_BASE_URL = "http://localhost:3000", ZHISU_TOKEN = "YOUR_ZHISU_BEARER_JWT_TOKEN" }
+```
+
+> macOS / Linux 上路径写 `/absolute/path/to/bin/zhisu-mcp.js` 即可；Windows 推荐使用正斜杠或 JSON 转义的双反斜杠。使用 `zhisu login` 后 `env` 可省略（会自动读取配置文件）。
+
+内置 4 大只读 MCP Tools：
 - `search_notes`：在知识库中按关键词、笔记本或标签搜索设计规范与技术文档。
 - `get_note`：根据笔记 ID 获取完整 Markdown 正文内容与元数据。
 - `list_notebooks`：列出当前账号有权访问的所有知识笔记本及笔记统计。
@@ -244,17 +380,55 @@ curl -s -H "Authorization: Bearer $ZHISU_TOKEN" \
 ```
 
 ### 4. 命令行 CLI 工具 (`bin/zhisu.js`)
-工程根目录下已内置跨平台 CLI 工具：
+
+工程根目录下内置零依赖跨平台 CLI（只需 Node.js 18+，推荐 `npm link` 后直接使用 `zhisu` 命令，或通过 `node bin/zhisu.js` 调用）：
 
 ```bash
-export ZHISU_TOKEN="your_bearer_token"
+# 保存连接配置（交互输入时令牌隐藏显示）
+zhisu login http://localhost:3000 "<your_token>"
+zhisu config                                   # 查看当前生效配置与来源
+zhisu doctor                                   # 环境、服务与令牌连通性诊断
 
 # 搜索技术规范
-node bin/zhisu.js search "架构设计"
+zhisu search "架构设计" --limit 10
 
 # 获取单篇笔记正文
-node bin/zhisu.js get "3c63e1a5-054d-4922-a8bc-d2d6a5d2687a"
+zhisu get "3c63e1a5-054d-4922-a8bc-d2d6a5d2687a"
 
 # 打包指定笔记本的全部规范文档并输出为本地 Markdown 文件
-node bin/zhisu.js pack --notebook "aa9f301c-4e9b-4a7e-b49d-2dccf783a998" --max-chars 30000 --out context.md
+zhisu pack --notebook "aa9f301c-4e9b-4a7e-b49d-2dccf783a998" --max-chars 30000 --out context.md
 ```
+
+不用 `zhisu login` 时也可以按系统设置环境变量：
+
+```bash
+# macOS / Linux / Git Bash
+export ZHISU_TOKEN="your_bearer_token"
+export ZHISU_BASE_URL="http://localhost:3000"
+
+# Windows PowerShell
+$env:ZHISU_TOKEN="your_bearer_token"
+$env:ZHISU_BASE_URL="http://localhost:3000"
+
+# Windows CMD
+set ZHISU_TOKEN=your_bearer_token
+set ZHISU_BASE_URL=http://localhost:3000
+```
+
+CLI 配置文件位于各系统标准目录：Windows `%APPDATA%\zhisu\config.json`、macOS `~/Library/Application Support/zhisu/config.json`、Linux `~/.config/zhisu/config.json`（可用 `ZHISU_CONFIG_DIR` 覆盖）。优先级：环境变量 > 配置文件 > 默认值。
+
+---
+
+## 十、跨平台常见问题 (FAQ)
+
+| 现象 | 原因 | 解决方案 |
+| :--- | :--- | :--- |
+| Windows 上 `localhost:3000` 无法访问 | 系统优先解析 IPv6 `::1` | 改用 `http://127.0.0.1:3000`，或设置 `ZHISU_BASE_URL` |
+| Linux / macOS 执行 `./scripts/backup.sh` 报 `bash\r: No such file or directory` | 脚本被转成了 CRLF | 仓库已用 `.gitattributes` 强制 LF；已有文件可执行 `sed -i 's/\r$//' scripts/*.sh` |
+| 下载的中文文件名变成 `%E6%B5%8B%E8%AF%95.md` | 旧版本 `Content-Disposition` 直接 percent-encode | 已升级为 RFC 5987 `filename*=UTF-8''…`，重新构建服务即可 |
+| 上传的中文文件名显示为 `æµ‹è¯•.png` | 客户端以 Latin-1 解码了 UTF-8 文件名 | 服务端会自动修复乱码，无需手工改名 |
+| 附件图片在预览中显示为裂图 | `<img>` 请求无法携带 `Authorization` 头 | 已在前端为附件 URL 自动附加 `?token=`，并支持 Markdown 预览自动重写 |
+| 局域网 HTTP 部署下点击复制无反应 | 非安全上下文禁用 `navigator.clipboard` | 已内置 `execCommand('copy')` 降级方案 |
+| Windows PowerShell 运行 `.ps1` 被禁止 | 默认执行策略限制 | `powershell -ExecutionPolicy Bypass -File scripts\backup.ps1` |
+| Docker 备份提示找不到 `docker` 命令 | Docker Desktop / Engine 未启动或未加入 PATH | 启动 Docker 后重试；`docker ps` 应能正常输出 |
+| 旧库在 Linux 上读不到 Windows 上传的附件 | 历史数据里 `storage_path` 使用反斜杠 | 启动时自动执行迁移 `012_normalize_storage_paths.sql`，无需手工处理 |

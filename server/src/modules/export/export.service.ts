@@ -1,9 +1,9 @@
 import fs from 'fs';
-import path from 'path';
 import { pool } from '../../db';
-import { config } from '../../config';
 import { canAccessNote, canAccessNotebook, isUserAdminForNote } from '../../middleware/permission';
 import { createZipArchive, ZipEntry } from '../../utils/zip';
+import { sanitizeFilename } from '../../utils/filename';
+import { resolveStoragePath } from '../../utils/storage';
 import { recordDownloadLog, recordSystemAuditLog } from '../admin/audit.service';
 
 export class ForbiddenError extends Error {
@@ -20,9 +20,37 @@ export class NotFoundError extends Error {
   }
 }
 
-function sanitizeFilename(title: string): string {
-  const sanitized = title.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').trim();
-  return sanitized || 'untitled_note';
+/**
+ * Ensure ZIP entry names stay unique even on case-insensitive filesystems
+ * (Windows / default macOS), which otherwise silently merge or overwrite
+ * entries such as "Spec.md" and "spec.md".
+ */
+function uniqueEntryName(desired: string, used: Set<string>): string {
+  const key = desired.toLowerCase();
+  if (!used.has(key)) {
+    used.add(key);
+    return desired;
+  }
+
+  const slashIndex = desired.lastIndexOf('/');
+  const dir = slashIndex >= 0 ? desired.slice(0, slashIndex + 1) : '';
+  const baseName = slashIndex >= 0 ? desired.slice(slashIndex + 1) : desired;
+  const dotIndex = baseName.lastIndexOf('.');
+  const stem = dotIndex > 0 ? baseName.slice(0, dotIndex) : baseName;
+  const ext = dotIndex > 0 ? baseName.slice(dotIndex) : '';
+
+  let counter = 2;
+  let candidate = `${dir}${stem} (${counter})${ext}`;
+  while (used.has(candidate.toLowerCase())) {
+    counter += 1;
+    candidate = `${dir}${stem} (${counter})${ext}`;
+  }
+  used.add(candidate.toLowerCase());
+  return candidate;
+}
+
+function safeExportTitle(title: string): string {
+  return sanitizeFilename(title, 'untitled_note');
 }
 
 async function getNoteDetails(
@@ -144,7 +172,7 @@ export async function exportNoteMarkdown(
   clientInfo?: { ip?: string; userEmail?: string; userName?: string }
 ): Promise<{ filename: string; content: string }> {
   const { note, tags } = await getNoteDetails(userId, noteId, 'markdown', clientInfo);
-  const safeTitle = sanitizeFilename(note.title);
+  const safeTitle = safeExportTitle(note.title);
 
   const frontmatter = [
     '---',
@@ -184,7 +212,7 @@ export async function exportNoteZip(
   clientInfo?: { ip?: string; userEmail?: string; userName?: string }
 ): Promise<{ filename: string; buffer: Buffer }> {
   const { note, tags, attachments } = await getNoteDetails(userId, noteId, 'zip', clientInfo);
-  const safeTitle = sanitizeFilename(note.title);
+  const safeTitle = safeExportTitle(note.title);
 
   const mdLines = [
     '---',
@@ -199,29 +227,44 @@ export async function exportNoteZip(
     note.content,
   ];
 
-  if (attachments.length > 0) {
+  const usedEntryNames = new Set<string>();
+  const noteEntryName = uniqueEntryName(`${safeTitle}.md`, usedEntryNames);
+  const attachmentEntries: { entryName: string; fullPath: string }[] = [];
+
+  for (const att of attachments) {
+    try {
+      const fullPath = resolveStoragePath(att.storage_path);
+      if (fs.existsSync(fullPath)) {
+        const entryName = uniqueEntryName(
+          `attachments/${sanitizeFilename(att.filename, 'attachment')}`,
+          usedEntryNames
+        );
+        attachmentEntries.push({ entryName, fullPath });
+      }
+    } catch (err: any) {
+      console.warn(`[Export] Skipping attachment ${att.id}: ${err.message}`);
+    }
+  }
+
+  if (attachmentEntries.length > 0) {
     mdLines.push('', '## Attachments');
-    for (const att of attachments) {
-      mdLines.push(`- [${att.filename}](attachments/${att.filename})`);
+    for (const attEntry of attachmentEntries) {
+      mdLines.push(`- [${attEntry.entryName.split('/').pop()}](${attEntry.entryName})`);
     }
   }
 
   const entries: ZipEntry[] = [
     {
-      name: `${safeTitle}.md`,
+      name: noteEntryName,
       data: Buffer.from(mdLines.join('\n'), 'utf8'),
     },
   ];
 
-  for (const att of attachments) {
-    const fullPath = path.join(config.storage.dir, att.storage_path);
-    if (fs.existsSync(fullPath)) {
-      const fileBuffer = fs.readFileSync(fullPath);
-      entries.push({
-        name: `attachments/${att.filename}`,
-        data: fileBuffer,
-      });
-    }
+  for (const attEntry of attachmentEntries) {
+    entries.push({
+      name: attEntry.entryName,
+      data: fs.readFileSync(attEntry.fullPath),
+    });
   }
 
   const zipBuffer = createZipArchive(entries);
@@ -260,7 +303,7 @@ export async function exportNotebookZip(
     throw new NotFoundError('Notebook not found.');
   }
   const notebook = nbRes.rows[0];
-  const safeNbName = sanitizeFilename(notebook.name);
+  const safeNbName = safeExportTitle(notebook.name);
 
   // Fetch all non-trashed notes in notebook
   const notesRes = await pool.query(
@@ -273,11 +316,14 @@ export async function exportNotebookZip(
   );
 
   const entries: ZipEntry[] = [];
+  const usedEntryNames = new Set<string>();
 
   for (const note of notesRes.rows) {
     if (!note.allow_download) continue; // skip notes disabled by admin policy
 
-    const safeTitle = sanitizeFilename(note.title);
+    const safeTitle = safeExportTitle(note.title);
+    const noteEntryName = uniqueEntryName(`${safeTitle}.md`, usedEntryNames);
+    const noteFolder = uniqueEntryName(`attachments/${safeTitle}`, usedEntryNames);
 
     // Tags
     const tagsRes = await pool.query(
@@ -308,26 +354,39 @@ export async function exportNotebookZip(
       note.content || '',
     ];
 
-    if (attachments.length > 0) {
+    const attachmentEntries: { entryName: string; fullPath: string }[] = [];
+    for (const att of attachments) {
+      try {
+        const fullPath = resolveStoragePath(att.storage_path);
+        if (fs.existsSync(fullPath)) {
+          const entryName = uniqueEntryName(
+            `${noteFolder}/${sanitizeFilename(att.filename, 'attachment')}`,
+            usedEntryNames
+          );
+          attachmentEntries.push({ entryName, fullPath });
+        }
+      } catch (err: any) {
+        console.warn(`[Export] Skipping attachment ${att.id}: ${err.message}`);
+      }
+    }
+
+    if (attachmentEntries.length > 0) {
       mdLines.push('', '## Attachments');
-      for (const att of attachments) {
-        mdLines.push(`- [${att.filename}](attachments/${safeTitle}/${att.filename})`);
+      for (const attEntry of attachmentEntries) {
+        mdLines.push(`- [${attEntry.entryName.split('/').pop()}](${attEntry.entryName})`);
       }
     }
 
     entries.push({
-      name: `${safeTitle}.md`,
+      name: noteEntryName,
       data: Buffer.from(mdLines.join('\n'), 'utf8'),
     });
 
-    for (const att of attachments) {
-      const fullPath = path.join(config.storage.dir, att.storage_path);
-      if (fs.existsSync(fullPath)) {
-        entries.push({
-          name: `attachments/${safeTitle}/${att.filename}`,
-          data: fs.readFileSync(fullPath),
-        });
-      }
+    for (const attEntry of attachmentEntries) {
+      entries.push({
+        name: attEntry.entryName,
+        data: fs.readFileSync(attEntry.fullPath),
+      });
     }
   }
 
@@ -360,6 +419,7 @@ export async function exportBatchNotesZip(
   }
 
   const entries: ZipEntry[] = [];
+  const usedEntryNames = new Set<string>();
 
   for (const noteId of noteIds) {
     const allowed = await canAccessNote(userId, noteId, 'read');
@@ -376,7 +436,9 @@ export async function exportBatchNotesZip(
     const note = noteRes.rows[0];
     if (!note.allow_download) continue;
 
-    const safeTitle = sanitizeFilename(note.title);
+    const safeTitle = safeExportTitle(note.title);
+    const noteEntryName = uniqueEntryName(`${safeTitle}.md`, usedEntryNames);
+    const noteFolder = uniqueEntryName(`attachments/${safeTitle}`, usedEntryNames);
 
     const tagsRes = await pool.query(
       `SELECT t.name FROM tags t
@@ -394,6 +456,22 @@ export async function exportBatchNotesZip(
     );
     const attachments = attRes.rows.filter((a: any) => a.allow_download !== false);
 
+    const attachmentEntries: { entryName: string; fullPath: string }[] = [];
+    for (const att of attachments) {
+      try {
+        const fullPath = resolveStoragePath(att.storage_path);
+        if (fs.existsSync(fullPath)) {
+          const entryName = uniqueEntryName(
+            `${noteFolder}/${sanitizeFilename(att.filename, 'attachment')}`,
+            usedEntryNames
+          );
+          attachmentEntries.push({ entryName, fullPath });
+        }
+      } catch (err: any) {
+        console.warn(`[Export] Skipping attachment ${att.id}: ${err.message}`);
+      }
+    }
+
     const mdLines = [
       '---',
       `title: "${note.title.replace(/"/g, '\\"')}"`,
@@ -405,19 +483,23 @@ export async function exportBatchNotesZip(
       note.content || '',
     ];
 
+    if (attachmentEntries.length > 0) {
+      mdLines.push('', '## Attachments');
+      for (const attEntry of attachmentEntries) {
+        mdLines.push(`- [${attEntry.entryName.split('/').pop()}](${attEntry.entryName})`);
+      }
+    }
+
     entries.push({
-      name: `${safeTitle}.md`,
+      name: noteEntryName,
       data: Buffer.from(mdLines.join('\n'), 'utf8'),
     });
 
-    for (const att of attachments) {
-      const fullPath = path.join(config.storage.dir, att.storage_path);
-      if (fs.existsSync(fullPath)) {
-        entries.push({
-          name: `attachments/${safeTitle}/${att.filename}`,
-          data: fs.readFileSync(fullPath),
-        });
-      }
+    for (const attEntry of attachmentEntries) {
+      entries.push({
+        name: attEntry.entryName,
+        data: fs.readFileSync(attEntry.fullPath),
+      });
     }
   }
 

@@ -64,9 +64,9 @@ if ($audit.stats.totalRequests -lt 1) { throw "AI audit logs empty" }
 Write-Host "[PASS] 8. Enterprise AI Gateway (Sanitized prompts, tracked $($audit.stats.totalTokens) tokens, USD Cost: $($audit.stats.totalCostUsd))"
 
 # 9. Backup & Restore Validation
-$backupOutput = powershell -ExecutionPolicy Bypass -File scripts/backup.ps1 -OutputDir "backups"
-$latestBackup = Get-ChildItem "backups\*.zip" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-$restoreOutput = powershell -ExecutionPolicy Bypass -File scripts/restore.ps1 -BackupZip $latestBackup.FullName
+$backupOutput = & powershell -ExecutionPolicy Bypass -File scripts/backup.ps1 -OutputDir "backups"
+$latestBackup = Get-ChildItem "backups\*.tar.gz" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+$restoreOutput = & powershell -ExecutionPolicy Bypass -File scripts/restore.ps1 -BackupArchive $latestBackup.FullName
 $postRestoreHealth = Invoke-RestMethod -Uri "$baseUrl/api/health"
 if ($postRestoreHealth.status -ne "healthy") { throw "System unhealthy after restore" }
 Write-Host "[PASS] 9. Automated Backup & Disaster Recovery (Verified SHA-256 archive: $($latestBackup.Name))"

@@ -1,17 +1,35 @@
 {
   "name": "zhisu",
-  "version": "1.0.0",
-  "description": "知序 (Zhisu) - 企业级现代知识库与研发设计文档系统",
+  "version": "1.1.0",
+  "description": "知序 (Zhisu) - 企业级现代知识库与研发设计文档系统（跨平台：Windows / macOS / Linux）",
   "license": "Apache-2.0",
   "type": "module",
+  "engines": {
+    "node": ">=18.0.0"
+  },
   "bin": {
     "zhisu": "./bin/zhisu.js",
     "zhisu-mcp": "./bin/zhisu-mcp.js"
   },
+  "files": [
+    "bin",
+    "scripts",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
-    "start": "docker compose up -d",
+    "setup": "node scripts/setup.js",
+    "dev": "node scripts/dev.js",
+    "build:web": "npm --prefix web run build",
+    "build:server": "npm --prefix server run build",
+    "start": "docker compose up -d --build",
     "stop": "docker compose down",
+    "logs": "docker compose logs -f app",
+    "backup": "node scripts/backup.js",
+    "restore": "node scripts/restore.js",
+    "doctor": "node bin/zhisu.js doctor",
     "mcp": "node bin/zhisu.js mcp",
+    "test:cross-platform": "node scripts/verify_cross_platform.js",
     "test:mcp": "node scripts/test_mcp_stdio.js",
     "test:agent": "node scripts/verify_agent_api.js",
     "test:all": "node scripts/verify_e2e_full.js"
@@ -24,6 +42,10 @@
     "claude-code",
     "codex",
     "markdown",
-    "enterprise"
+    "enterprise",
+    "cross-platform",
+    "windows",
+    "macos",
+    "linux"
   ]
 }

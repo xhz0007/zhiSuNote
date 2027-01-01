@@ -4,6 +4,8 @@ import crypto from 'crypto';
 import { pool } from '../../db';
 import { config } from '../../config';
 import { canAccessNote, isUserAdminForAttachment } from '../../middleware/permission';
+import { buildStorageRelPath, resolveStoragePath } from '../../utils/storage';
+import { normalizeUploadFilename } from '../../utils/filename';
 
 export class ForbiddenError extends Error {
   constructor(message = 'Access denied: insufficient permissions') {
@@ -39,9 +41,12 @@ export async function uploadAttachment(
     fs.mkdirSync(filesDir, { recursive: true });
   }
 
-  const extension = path.extname(file.originalname) || '';
-  const relPath = path.join('files', `${hash}${extension}`);
-  const absolutePath = path.join(config.storage.dir, relPath);
+  const filename = normalizeUploadFilename(file.originalname);
+  const extension = path.extname(filename) || '';
+  // Always persist POSIX-style relative paths so databases stay portable
+  // across Windows / macOS / Linux deployments.
+  const relPath = buildStorageRelPath('files', `${hash}${extension}`);
+  const absolutePath = resolveStoragePath(relPath);
 
   // Check if file already exists on disk (Deduplication)
   let isDeduplicated = false;
@@ -61,7 +66,7 @@ export async function uploadAttachment(
      RETURNING id, note_id, filename, mime_type, byte_size, storage_path, hash_sha256, created_by, created_at`,
     [
       noteId,
-      file.originalname,
+      filename,
       file.mimetype || 'application/octet-stream',
       file.size,
       relPath,
@@ -177,7 +182,7 @@ export async function getAttachmentFileForDownload(
   }
 
   // 5. Resolve file path on disk
-  const absolutePath = path.join(config.storage.dir, attachment.storage_path);
+  const absolutePath = resolveStoragePath(attachment.storage_path);
   if (!fs.existsSync(absolutePath)) {
     throw new NotFoundError('Attachment file missing on server disk.');
   }
@@ -249,7 +254,7 @@ export async function deleteAttachment(userId: string, attachmentId: string) {
 
   let physicalFileRemoved = false;
   if (remainingCount === 0) {
-    const absolutePath = path.join(config.storage.dir, attachment.storage_path);
+    const absolutePath = resolveStoragePath(attachment.storage_path);
     if (fs.existsSync(absolutePath)) {
       try {
         fs.unlinkSync(absolutePath);

@@ -3,6 +3,7 @@ import path from 'path';
 import bcrypt from 'bcryptjs';
 import { pool } from '../../db';
 import { config } from '../../config';
+import { resolveStoragePath } from '../../utils/storage';
 import { ForbiddenError, NotFoundError } from '../notes/notes.service';
 import { recordSystemAuditLog } from './audit.service';
 
@@ -692,7 +693,7 @@ export async function purgeExpiredTrash(adminUserId: string, retentionDaysOverri
     );
     const count = parseInt(refRes.rows[0]?.count || '0', 10);
     if (count === 0) {
-      const fullPath = path.join(config.storage.dir, sp);
+      const fullPath = resolveStoragePath(sp);
       if (fs.existsSync(fullPath)) {
         try {
           fs.unlinkSync(fullPath);

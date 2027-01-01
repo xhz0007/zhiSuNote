@@ -2,9 +2,11 @@ import fs from 'fs';
 import { app } from './app';
 import { config } from './config';
 import { runMigrations } from './db/migrate';
+import { pool } from './db';
 
 async function bootstrap() {
   console.log(`[Bootstrap] Starting Antigravity Notes Server in ${config.nodeEnv} mode...`);
+  console.log(`[Bootstrap] Runtime: Node ${process.version} on ${process.platform}/${process.arch}`);
 
   // Ensure storage directory exists
   if (!fs.existsSync(config.storage.dir)) {
@@ -23,10 +25,39 @@ async function bootstrap() {
   }
 
   // Start HTTP server
-  app.listen(config.port, '0.0.0.0', () => {
-    console.log(`[Bootstrap] Server listening on http://0.0.0.0:${config.port}`);
-    console.log(`[Bootstrap] Health check available at http://0.0.0.0:${config.port}/api/health`);
+  const server = app.listen(config.port, config.host, () => {
+    console.log(`[Bootstrap] Server listening on http://${config.host}:${config.port}`);
+    console.log(`[Bootstrap] Health check available at http://${config.host}:${config.port}/api/health`);
   });
+
+  // Graceful shutdown for Docker / systemd / Ctrl+C on every platform
+  let shuttingDown = false;
+  const shutdown = (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[Bootstrap] Received ${signal}, shutting down gracefully...`);
+
+    const forceExitTimer = setTimeout(() => {
+      console.error('[Bootstrap] Graceful shutdown timed out, forcing exit.');
+      process.exit(1);
+    }, 10000);
+    forceExitTimer.unref();
+
+    server.close(async () => {
+      try {
+        await pool.end();
+      } catch (err: any) {
+        console.error('[Bootstrap] Error while closing PostgreSQL pool:', err.message);
+      }
+      console.log('[Bootstrap] Shutdown complete.');
+      process.exit(0);
+    });
+    // Stop keeping idle keep-alive sockets open so close() resolves promptly
+    server.closeIdleConnections?.();
+  };
+
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
 }
 
 bootstrap().catch((err) => {

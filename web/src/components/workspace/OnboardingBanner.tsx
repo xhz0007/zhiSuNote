@@ -9,6 +9,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import { shortcutLabel } from '../../lib/platform';
 
 interface OnboardingBannerProps {
   onCreateNotebook: () => void;
@@ -143,7 +144,7 @@ export const OnboardingBanner: React.FC<OnboardingBannerProps> = ({
             ) : (
               <Search className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
             )}
-            <span className="truncate font-medium text-[11px]">3. 试试 Cmd+K</span>
+            <span className="truncate font-medium text-[11px]">3. 试试 {shortcutLabel('K')}</span>
           </div>
           {!step3Done && <ChevronRight className="w-3 h-3 text-zinc-400 shrink-0" />}
         </button>

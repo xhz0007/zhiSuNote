@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { formatDate } from '../../lib/utils';
+import { shortcutLabel } from '../../lib/platform';
 
 interface TopBarProps {
   onToggleSidebar: () => void;
@@ -248,7 +249,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           </div>
           <div className="flex items-center gap-0.5 shrink-0">
             <kbd className="inline-flex items-center px-1.5 py-0.2 text-[10px] font-mono text-zinc-400 dark:text-zinc-500 bg-white dark:bg-zinc-900 rounded border border-zinc-200/80 dark:border-zinc-700/80 shadow-2xs">
-              ⌘K
+              {shortcutLabel('K')}
             </kbd>
           </div>
         </button>

@@ -92,8 +92,17 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
   return response.json();
 }
 
+function withTokenQuery(url: string): string {
+  const token = getToken();
+  if (!token) return url;
+  return `${url}${url.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`;
+}
+
 export async function downloadFileWithAuth(url: string, filename: string, options: RequestInit = {}) {
-  const token = localStorage.getItem('token');
+  // NOTE: the auth token is stored under 'antigravity_token' via setToken().
+  // Previously this function read the wrong localStorage key ("token"), so no
+  // Authorization header was sent and every ZIP/Markdown download failed with 401.
+  const token = getToken();
   const headers = new Headers(options.headers || {});
   if (token) {
     headers.set('Authorization', `Bearer ${token}`);
@@ -117,7 +126,9 @@ export async function downloadFileWithAuth(url: string, filename: string, option
   document.body.appendChild(a);
   a.click();
   a.remove();
-  window.URL.revokeObjectURL(blobUrl);
+  // Delay revocation: Safari / iOS may cancel the download if the object URL
+  // is revoked synchronously right after click().
+  window.setTimeout(() => window.URL.revokeObjectURL(blobUrl), 1500);
 }
 
 export const api = {
@@ -165,7 +176,7 @@ export const api = {
         method: 'DELETE',
       }),
     exportZipUrl: (id: string) =>
-      `${API_BASE}/notebooks/${id}/export/zip?token=${localStorage.getItem('token') || ''}`,
+      withTokenQuery(`${API_BASE}/notebooks/${id}/export/zip`),
     downloadZip: (id: string, notebookName = 'notebook') =>
       downloadFileWithAuth(
         `${API_BASE}/notebooks/${id}/export/zip`,
@@ -304,7 +315,7 @@ export const api = {
         method: 'DELETE',
       }),
     exportUrl: (id: string, format: 'markdown' | 'zip') =>
-      `${API_BASE}/notes/${id}/export?format=${format}&token=${localStorage.getItem('token') || ''}`,
+      withTokenQuery(`${API_BASE}/notes/${id}/export?format=${format}`),
   },
   notifications: {
     list: (params: { isRead?: boolean; limit?: number; offset?: number } = {}) => {
@@ -382,7 +393,10 @@ export const api = {
       request<any>(`/attachments/${attachmentId}`, {
         method: 'DELETE',
       }),
-    downloadUrl: (attachmentId: string) => `${API_BASE}/attachments/${attachmentId}`,
+    // <img src> and <a href> cannot send Authorization headers, so the bearer
+    // token is appended as a query parameter (supported by requireAuth).
+    downloadUrl: (attachmentId: string) =>
+      withTokenQuery(`${API_BASE}/attachments/${attachmentId}`),
   },
   import: {
     enex: (notebookId: string, file: File) => {

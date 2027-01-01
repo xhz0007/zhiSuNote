@@ -24,11 +24,14 @@ services:
       dockerfile: Dockerfile
     container_name: note_app
     restart: unless-stopped
+    init: true
+    stop_grace_period: 15s
     depends_on:
       postgres:
         condition: service_healthy
     environment:
       PORT: 3000
+      HOST: 0.0.0.0
       NODE_ENV: production
       DB_HOST: postgres
       DB_PORT: 5432
