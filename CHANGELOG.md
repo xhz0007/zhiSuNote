@@ -19,6 +19,7 @@
 
 ### 变更 (Changed)
 
+- 前端路由依赖 `react-router-dom` 6.x → **7.18.x**，修复高危 ReDoS 安全公告（GHSA-x8j4-g9rr-8j87）；`web` 与 `server` 生产依赖 `npm audit --omit=dev` 均为 0 漏洞。
 - `/api/health` 就绪探针新增 `services.database.pool` 连接池指标；数据库异常时响应不再回显原始错误细节（仅记录结构化日志）。
 - 版本号统一升级至 `1.2.0`（根包、`server`、`web`、CLI 与 OpenAPI 文档）。
 
