@@ -5,7 +5,7 @@ import { runMigrations } from './db/migrate';
 import { pool } from './db';
 
 async function bootstrap() {
-  console.log(`[Bootstrap] Starting Antigravity Notes Server in ${config.nodeEnv} mode...`);
+  console.log(`[Bootstrap] Starting Zhisu (知序) Server v${config.appVersion} in ${config.nodeEnv} mode...`);
   console.log(`[Bootstrap] Runtime: Node ${process.version} on ${process.platform}/${process.arch}`);
 
   // Ensure storage directory exists

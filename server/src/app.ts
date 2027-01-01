@@ -1,4 +1,5 @@
 import express, { Request, Response, NextFunction } from 'express';
+import compression from 'compression';
 import cors from 'cors';
 import path from 'path';
 import fs from 'fs';
@@ -6,6 +7,20 @@ import { checkDbHealth } from './db';
 import { config } from './config';
 
 export const app = express();
+
+// Hide framework fingerprint and add baseline security headers for every response
+app.disable('x-powered-by');
+app.use((_req: Request, res: Response, next: NextFunction) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  next();
+});
+
+// Gzip / deflate responses above the default 1 KB threshold (JSON + static assets)
+app.use(compression());
 
 // Standard middleware
 app.use(cors());
@@ -34,8 +49,13 @@ app.get('/api/health', async (_req: Request, res: Response) => {
       status: 'healthy',
       uptime: process.uptime(),
       timestamp: new Date().toISOString(),
-      version: '0.1.0',
+      version: config.appVersion,
       environment: config.nodeEnv,
+      runtime: {
+        node: process.version,
+        platform: process.platform,
+        arch: process.arch,
+      },
       services: {
         database: {
           status: dbHealth.status,
@@ -120,11 +140,26 @@ app.use('/api/agent/v1', agentRouter);
 // Serve frontend static build if present
 const publicDir = path.join(__dirname, '../public');
 if (fs.existsSync(publicDir)) {
-  app.use(express.static(publicDir));
+  app.use(
+    express.static(publicDir, {
+      index: false,
+      setHeaders: (res, filePath) => {
+        const relative = path.relative(publicDir, filePath).split(path.sep).join('/');
+        if (relative.startsWith('assets/')) {
+          // Vite emits content-hashed filenames, so they can be cached forever
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        } else {
+          res.setHeader('Cache-Control', 'public, max-age=3600');
+        }
+      },
+    })
+  );
   app.get('*', (req: Request, res: Response, next: NextFunction) => {
     if (req.path.startsWith('/api')) {
       return next();
     }
+    // The SPA shell must always be revalidated so new deployments take effect immediately
+    res.setHeader('Cache-Control', 'no-cache');
     return res.sendFile(path.join(publicDir, 'index.html'));
   });
 }

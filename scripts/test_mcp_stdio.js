@@ -4,12 +4,23 @@
 import { spawn } from 'child_process';
 import readline from 'readline';
 
-const TOKEN = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJiZDczMDE5Yy0xODFjLTQyYjYtYWE4ZC01MjcwMTBmNGM5ZDEiLCJlbWFpbCI6ImFsaWNlQGVudGVycHJpc2UuY29tIiwiZGlzcGxheU5hbWUiOiJBbGljZSBTbWl0aCIsImlhdCI6MTc5MjAyMzIwNiwiZXhwIjoxNzkyNjI4MDA2fQ.vcHngOqoHTlLsdrfHryH-ApuxjDk4k0Bx5Nc68eNW08';
+const BASE_URL = process.env.ZHISU_BASE_URL || 'http://localhost:3000';
+const TOKEN = process.env.ZHISU_TOKEN || '';
+// Notebook created by the default seed data; override when testing another dataset
+const NOTEBOOK_ID = process.env.ZHISU_TEST_NOTEBOOK_ID || 'aa9f301c-4e9b-4a7e-b49d-2dccf783a998';
+
+if (!TOKEN) {
+  console.error('缺少 ZHISU_TOKEN。请先启动知序服务并获取访问令牌，然后运行：');
+  console.error('  macOS / Linux / Git Bash: ZHISU_TOKEN="<token>" npm run test:mcp');
+  console.error('  Windows PowerShell      : $env:ZHISU_TOKEN="<token>"; npm run test:mcp');
+  console.error('  Windows CMD             : set ZHISU_TOKEN=<token> && npm run test:mcp');
+  process.exit(1);
+}
 
 const proc = spawn('node', ['bin/zhisu.js', 'mcp'], {
   env: {
     ...process.env,
-    ZHISU_BASE_URL: 'http://localhost:3000',
+    ZHISU_BASE_URL: BASE_URL,
     ZHISU_TOKEN: TOKEN,
   },
   stdio: ['pipe', 'pipe', 'inherit'],
@@ -89,7 +100,7 @@ rl.on('line', (line) => {
       method: 'tools/call',
       params: {
         name: 'get_context_pack',
-        arguments: { notebookId: 'aa9f301c-4e9b-4a7e-b49d-2dccf783a998', maxChars: 2000 },
+        arguments: { notebookId: NOTEBOOK_ID, maxChars: 2000 },
       },
     });
   } else if (res.id === 5) {

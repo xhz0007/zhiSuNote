@@ -8,6 +8,10 @@
 >
 > **License:** Apache-2.0
 
+[![CI](https://github.com/xhz0007/zhiSuNote/actions/workflows/ci.yml/badge.svg)](https://github.com/xhz0007/zhiSuNote/actions/workflows/ci.yml)
+[![Node.js 22](https://img.shields.io/badge/node-22.x-339933.svg)](https://nodejs.org)
+[![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0ea5e9.svg)](#3-跨平台支持-windows--macos--linux)
+
 # 知序 (Zhisu) - 企业级开源知识库系统
 
 > 深度替代印象笔记 (Evernote) 的现代化企业开源知识库系统。基于 **Apache-2.0** 许可证，无任何商业闭源或侵权风险。融合 Notion 的呼吸感排版、Linear 的键盘效率与印象笔记的三栏高效组织工作流。支持 Claude Code、Codex 等编码智能体安全检索企业规范与架构设计文档。
@@ -43,13 +47,14 @@
 - **跨平台脚本**：备份/恢复统一由纯 Node 实现的 `scripts/backup.js` / `scripts/restore.js` 完成（`.sh` 与 `.ps1` 仅为薄包装），输出统一的 `.tar.gz` + `.sha256`；`.gitattributes` 保证 `.sh` 始终以 LF 检出，避免 Linux / macOS 上出现 `bash\r` 错误。
 - **前端自适应**：自动识别 macOS 与 Windows/Linux 显示 `⌘K` 或 `Ctrl+K`；剪贴板复制在非 HTTPS 的局域网 HTTP 部署下自动降级为 `execCommand('copy')`；Markdown 预览内置 XSS 清洗并自动为附件图片附加访问令牌。
 - **服务端健壮性**：支持 `SIGINT` / `SIGTERM` 优雅停机（Docker 与本地 Ctrl+C 均可），启动时自动加载仓库根目录或 `server/` 下的 `.env`，`STORAGE_DIR` 支持相对路径与 `~` 家目录写法。
+- **Web 性能与安全**：响应启用 gzip/deflate 压缩、隐藏 `X-Powered-By` 并附带 `X-Content-Type-Options` / `X-Frame-Options` / `Referrer-Policy` / `Permissions-Policy` 基线安全头；带内容哈希的静态资源使用 `Cache-Control: immutable` 长期缓存，SPA 入口 `no-cache` 保证发版立即生效；前端按路由懒加载（登录页与工作区独立分包）、Vite `manualChunks` 拆分 React 与 Markdown 依赖，首屏仅加载必要代码。
 
 ---
 
 ## 二、系统功能全景图 (Feature Matrix: H0 → H5)
 
 ### 阶段 H0：字体与 Design System 2.0 视觉收口
-- **标准中文字体栈**：全局统一应用 `"Microsoft YaHei", "微软雅黑", "PingFang SC", "Noto Sans SC", "Segoe UI", system-ui, -apple-system, sans-serif`，等宽代码字体支持 `monospace`。
+- **标准中文字体栈**：全局统一应用 `"Microsoft YaHei"`, `"微软雅黑"`, `"PingFang SC"`, `"Hiragino Sans GB"`, `"Noto Sans SC"`, `"Source Han Sans SC"`, `"WenQuanYi Micro Hei"`, `"Segoe UI"`, `system-ui`, `-apple-system`, `sans-serif`，覆盖 Windows / macOS / Linux 三大平台的中文显示；等宽代码字体使用 `ui-monospace`, `SFMono-Regular`, `Menlo`, `Monaco`, `Consolas`, `"Liberation Mono"`, `"Courier New"`, `monospace`。
 - **三层背景与留白**：Canvas / Surface / Elevated 三级背景分层，消除生硬硬线条，呼吸感布局对标 Linear + Notion。
 - **命令面板 (Command Palette)**：<kbd>Cmd</kbd> + <kbd>K</kbd> / <kbd>Ctrl</kbd> + <kbd>K</kbd> 极速唤出，支持全文快速定位、新建笔记、切换外观、回收站直达与管理台调起。
 
@@ -278,11 +283,13 @@ node scripts/verify_e2e_gate.js
 # 6. 运行 Stage I1+I2 智能体底座与 Context Pack 验收
 node scripts/verify_agent_api.js
 
-# 7. MCP stdio 协议验收（需先启动服务）
-node scripts/test_mcp_stdio.js
+# 7. MCP stdio 协议验收（需先启动服务，并通过 ZHISU_TOKEN 提供有效访问令牌）
+ZHISU_TOKEN="<token>" node scripts/test_mcp_stdio.js
 ```
 
-`verify_cross_platform.js` 覆盖：文件名校验与乱码修复、RFC 5987 下载响应头、POSIX 存储路径与路径穿越防护、ZIP 条目规范化、纯 Node `tar.gz` 归档往返（含中文文件名）、CLI 配置/诊断/`mcp install`、MCP JSON-RPC 协议（初始化协商、工具调用、错误语义、批量请求）以及前端构建产物完整性。
+`verify_cross_platform.js` 覆盖：文件名校验与乱码修复、RFC 5987 下载响应头、POSIX 存储路径与路径穿越防护、ZIP 条目规范化、纯 Node `tar.gz` 归档往返（含中文文件名）、CLI 配置/诊断/`mcp install`、MCP JSON-RPC 协议（初始化协商、工具调用、错误语义、批量请求）、前端构建产物与分包、以及真实启动 Express 应用后的运行期 HTTP 行为（安全响应头、gzip 压缩、静态资源不可变缓存、SPA 深链接回退、未定义 API 返回 JSON 404）。
+
+> **持续集成 (CI)**：仓库内置 GitHub Actions 工作流 `.github/workflows/ci.yml`，在 **Ubuntu / Windows / macOS** 三个平台矩阵上使用 Node.js 22 执行 `npm run setup`、后端编译、CLI 冒烟与 `npm run test:cross-platform`，无需数据库或 Docker 即可验证跨平台行为。
 
 > 仓库根目录下的 `test_*.ps1` 与 `scripts/verify_e2e_frontend.ps1` 为 Windows PowerShell 自动化脚本，依赖已启动的完整服务与种子数据；其他平台请使用上面的 Node 验证脚本。
 

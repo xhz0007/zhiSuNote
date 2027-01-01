@@ -77,6 +77,17 @@ function runCli(args, env, timeout = 25000) {
   });
 }
 
+// Raw HTTP GET used to inspect headers without automatic decompression
+function rawGet(url, headers = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.get(url, { headers }, (res) => {
+      res.resume();
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers }));
+    });
+    req.on('error', reject);
+  });
+}
+
 // ==========================================
 // Mock Zhisu API server
 // ==========================================
@@ -361,6 +372,10 @@ async function main() {
     const editorSource = fs.readFileSync(path.join(ROOT, 'web', 'src', 'components', 'workspace', 'NoteEditorPane.tsx'), 'utf8');
     check('Markdown 渲染已接入 sanitizeRenderedHtml', editorSource.includes('sanitizeRenderedHtml(marked.parse('));
     check('编辑器不再硬编码 Cmd+S 提示', !editorSource.includes("已保存 (Cmd+S)") && editorSource.includes('shortcutLabel'));
+    const appTsx = fs.readFileSync(path.join(ROOT, 'web', 'src', 'App.tsx'), 'utf8');
+    const viteConfig = fs.readFileSync(path.join(ROOT, 'web', 'vite.config.ts'), 'utf8');
+    check('前端路由已按需懒加载', appTsx.includes('lazy(') && appTsx.includes('<Suspense'));
+    check('Vite 构建已配置依赖分包', viteConfig.includes('manualChunks') && viteConfig.includes('react-vendor') && viteConfig.includes('markdown'));
 
     // ---------------------------------------------------------------
     section('6. 脚本与工程配置');
@@ -374,6 +389,54 @@ async function main() {
 
     const missingRestore = spawnSync(NODE, [path.join(ROOT, 'scripts', 'restore.js')], { cwd: ROOT, encoding: 'utf8' });
     check('restore.js 缺少参数时给出用法并退出非零', missingRestore.status !== 0 && missingRestore.stderr.includes('用法'));
+
+    const ciPath = path.join(ROOT, '.github', 'workflows', 'ci.yml');
+    const ciYaml = fs.existsSync(ciPath) ? fs.readFileSync(ciPath, 'utf8') : '';
+    check('GitHub Actions CI 覆盖三大平台', ciYaml.includes('ubuntu-latest') && ciYaml.includes('windows-latest') && ciYaml.includes('macos-latest') && ciYaml.includes('test:cross-platform'));
+    const mcpTestSrc = fs.readFileSync(path.join(ROOT, 'scripts', 'test_mcp_stdio.js'), 'utf8');
+    check('MCP 测试脚本不再硬编码过期令牌', !mcpTestSrc.includes('eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9') && mcpTestSrc.includes('ZHISU_TOKEN'));
+    const appSource = fs.readFileSync(path.join(ROOT, 'server', 'src', 'app.ts'), 'utf8');
+    check('服务端启用压缩、安全响应头并隐藏框架指纹', appSource.includes('app.use(compression())') && appSource.includes('X-Content-Type-Options') && appSource.includes("app.disable('x-powered-by')"));
+
+    // ---------------------------------------------------------------
+    section('7. 运行期 HTTP：安全头 / 压缩 / 缓存 / SPA 回退');
+    // ---------------------------------------------------------------
+    const rootPkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+    const serverPkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'server', 'package.json'), 'utf8'));
+    const webPkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'web', 'package.json'), 'utf8'));
+    check('根 / server / web 三处版本号一致', rootPkg.version === serverPkg.version && webPkg.version === rootPkg.version, `${rootPkg.version}/${serverPkg.version}/${webPkg.version}`);
+
+    const { app: expressApp } = require(path.join(serverDist, 'app.js'));
+    const { config: serverConfig } = require(path.join(serverDist, 'config', 'index.js'));
+    check('服务端运行版本与 package.json 同步', serverConfig.appVersion === serverPkg.version, serverConfig.appVersion);
+
+    const liveServer = await new Promise((resolve) => {
+      const s = expressApp.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const base = `http://127.0.0.1:${liveServer.address().port}`;
+      const home = await fetch(`${base}/`);
+      const homeHtml = await home.text();
+      const h = home.headers;
+      check('首页返回 200 HTML 且包含应用挂载点', home.status === 200 && (h.get('content-type') || '').includes('text/html') && homeHtml.includes('<div id="root">'));
+      check('安全响应头齐全且隐藏 X-Powered-By', h.get('x-content-type-options') === 'nosniff' && h.get('x-frame-options') === 'SAMEORIGIN' && h.get('referrer-policy') === 'strict-origin-when-cross-origin' && !h.get('x-powered-by'), JSON.stringify({ poweredBy: h.get('x-powered-by') }));
+      check('SPA 入口禁止强缓存', (h.get('cache-control') || '').includes('no-cache'), h.get('cache-control'));
+
+      const assetPath = (homeHtml.match(/\/assets\/[^"']+\.js/) || [])[0] || '';
+      const assetRes = await rawGet(`${base}${assetPath}`, { 'Accept-Encoding': 'gzip, deflate' });
+      check('哈希静态资源长期不可变缓存', assetRes.status === 200 && String(assetRes.headers['cache-control'] || '').includes('immutable') && String(assetRes.headers['content-type'] || '').includes('javascript'), String(assetRes.headers['cache-control']));
+      check('大于 1KB 的静态响应启用 gzip 压缩', assetRes.headers['content-encoding'] === 'gzip', String(assetRes.headers['content-encoding']));
+
+      const deepLink = await fetch(`${base}/workspace/notes/deep-link-test`);
+      check('前端深链接回退到 index.html', deepLink.status === 200 && (deepLink.headers.get('content-type') || '').includes('text/html'));
+      const api404 = await fetch(`${base}/api/route-that-does-not-exist`);
+      const api404Body = await api404.json().catch(() => ({}));
+      check('未定义的 API 路由返回 JSON 404', api404.status === 404 && api404Body.error === 'Endpoint not found');
+    } finally {
+      // fetch() keeps HTTP/1.1 keep-alive sockets open; close them so the test exits promptly
+      liveServer.closeAllConnections?.();
+      await new Promise((resolve) => liveServer.close(resolve));
+    }
   } finally {
     if (mock?.server) {
       await new Promise((resolve) => mock.server.close(resolve));
@@ -391,6 +454,9 @@ async function main() {
   }
   console.log('跨平台与细节修复自动化验证全部通过');
   console.log('============================================================');
+  // Keep-alive sockets from fetch()/http.get() can linger for a while; exit explicitly
+  // so the verification never blocks CI or a developer terminal.
+  process.exit(0);
 }
 
 main().catch((err) => {

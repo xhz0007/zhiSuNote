@@ -1,6 +1,17 @@
 import dotenv from 'dotenv';
+import fs from 'fs';
 import os from 'os';
 import path from 'path';
+
+function readPackageVersion(): string {
+  try {
+    const pkgPath = path.resolve(__dirname, '../../package.json');
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+    return typeof pkg.version === 'string' && pkg.version ? pkg.version : '0.0.0';
+  } catch {
+    return '0.0.0';
+  }
+}
 
 // Load .env from the repository root or server directory regardless of the
 // current working directory (important on Windows where users may launch the
@@ -31,6 +42,7 @@ function resolveStorageDir(rawValue: string | undefined): string {
 }
 
 export const config = {
+  appVersion: process.env.APP_VERSION || readPackageVersion(),
   port: parseInt(process.env.PORT || '3000', 10),
   host: process.env.HOST || '0.0.0.0',
   nodeEnv: process.env.NODE_ENV || 'development',
